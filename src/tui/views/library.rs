@@ -269,6 +269,54 @@ struct LibraryData {
     error_count: usize,
 }
 
+// ── Sort ─────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SortColumn {
+    Title,
+    Type,
+    Pages,
+    Chunks,
+    Status,
+}
+
+impl SortColumn {
+    fn next(self) -> Self {
+        match self {
+            Self::Title => Self::Type,
+            Self::Type => Self::Pages,
+            Self::Pages => Self::Chunks,
+            Self::Chunks => Self::Status,
+            Self::Status => Self::Title,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Title => "Title",
+            Self::Type => "Type",
+            Self::Pages => "Pages",
+            Self::Chunks => "Chunks",
+            Self::Status => "Status",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SortDirection {
+    Asc,
+    Desc,
+}
+
+impl SortDirection {
+    fn toggle(self) -> Self {
+        match self {
+            Self::Asc => Self::Desc,
+            Self::Desc => Self::Asc,
+        }
+    }
+}
+
 // ── State ────────────────────────────────────────────────────────────────────
 
 pub struct LibraryState {
@@ -300,6 +348,12 @@ pub struct LibraryState {
     /// Search analytics for tracking query patterns.
     search_analytics: Option<std::sync::Arc<crate::core::search_analytics::SearchAnalytics>>,
 
+    // ── Sort state ───────────────────────────────────────────────────
+    /// Current sort column.
+    sort_col: SortColumn,
+    /// Sort direction (ascending/descending).
+    sort_dir: SortDirection,
+
     // ── Debounce state ──────────────────────────────────────────────
     /// True when the search input has changed but we haven't rebuilt yet.
     search_pending: bool,
@@ -328,6 +382,9 @@ impl LibraryState {
             typo_corrector: TypoCorrector::new_empty(),
             query_pipeline: None,
             search_analytics: None,
+
+            sort_col: SortColumn::Title,
+            sort_dir: SortDirection::Asc,
 
             search_pending: false,
             last_search_edit: None,
@@ -582,7 +639,7 @@ impl LibraryState {
         let has_filter = !self.filters.all_content_active() || !self.filters.all_status_active();
 
         // Filter items
-        let filtered: Vec<&ItemDisplay> = data
+        let mut filtered: Vec<&ItemDisplay> = data
             .items
             .iter()
             .filter(|item| self.filters.matches(item))
@@ -604,7 +661,24 @@ impl LibraryState {
             })
             .collect();
 
-        self.lines_cache = build_lines_filtered(&filtered, data, has_query || has_filter);
+        // Sort filtered items
+        let sort_col = self.sort_col;
+        let sort_dir = self.sort_dir;
+        filtered.sort_by(|a, b| {
+            let cmp = match sort_col {
+                SortColumn::Title => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+                SortColumn::Type => a.file_type.cmp(&b.file_type),
+                SortColumn::Pages => a.page_count.unwrap_or(0).cmp(&b.page_count.unwrap_or(0)),
+                SortColumn::Chunks => a.chunk_count.cmp(&b.chunk_count),
+                SortColumn::Status => a.status.cmp(&b.status),
+            };
+            match sort_dir {
+                SortDirection::Asc => cmp,
+                SortDirection::Desc => cmp.reverse(),
+            }
+        });
+
+        self.lines_cache = build_lines_filtered(&filtered, data, has_query || has_filter, self.sort_col, self.sort_dir);
         // Clamp scroll
         if self.scroll >= self.lines_cache.len() {
             self.scroll = self.lines_cache.len().saturating_sub(1);
@@ -682,6 +756,17 @@ impl LibraryState {
             }
             (KeyModifiers::NONE, KeyCode::Char('a')) => {
                 self.open_ingest_modal();
+                true
+            }
+            // Sort: s cycles column, S toggles direction
+            (KeyModifiers::NONE, KeyCode::Char('s')) => {
+                self.sort_col = self.sort_col.next();
+                self.run_search_filter();
+                true
+            }
+            (KeyModifiers::SHIFT, KeyCode::Char('S')) => {
+                self.sort_dir = self.sort_dir.toggle();
+                self.run_search_filter();
                 true
             }
             _ => false,
@@ -1042,14 +1127,14 @@ impl LibraryState {
         });
     }
 
-    fn scroll_down(&mut self, n: usize) {
+    pub fn scroll_down(&mut self, n: usize) {
         self.scroll = self
             .scroll
             .saturating_add(n)
             .min(self.lines_cache.len().saturating_sub(1));
     }
 
-    fn scroll_up(&mut self, n: usize) {
+    pub fn scroll_up(&mut self, n: usize) {
         self.scroll = self.scroll.saturating_sub(n);
     }
 
@@ -1626,6 +1711,8 @@ fn build_lines_filtered(
     items: &[&ItemDisplay],
     data: &LibraryData,
     is_filtered: bool,
+    sort_col: SortColumn,
+    sort_dir: SortDirection,
 ) -> Vec<Line<'static>> {
     let mut lines = Vec::with_capacity(items.len() + 15);
 
@@ -1662,18 +1749,62 @@ fn build_lines_filtered(
             Span::styled(msg, Style::default().fg(theme::TEXT_MUTED)),
         ]));
     } else {
-        // Table header
+        // Table header with sort indicators
+        let arrow = match sort_dir {
+            SortDirection::Asc => "▲",
+            SortDirection::Desc => "▼",
+        };
+        let hdr = |col: SortColumn, width: usize, right: bool| -> String {
+            let label = col.label();
+            if col == sort_col {
+                let decorated = format!("{}{}", label, arrow);
+                if right {
+                    format!("{:>width$}", decorated, width = width)
+                } else {
+                    format!("{:<width$}", decorated, width = width)
+                }
+            } else if right {
+                format!("{:>width$}", label, width = width)
+            } else {
+                format!("{:<width$}", label, width = width)
+            }
+        };
+
+        let active_col_style = Style::default()
+            .fg(theme::PRIMARY_LIGHT)
+            .add_modifier(Modifier::BOLD);
+        let dim_col_style = Style::default()
+            .fg(theme::TEXT_MUTED)
+            .add_modifier(Modifier::BOLD);
+
         lines.push(Line::from(vec![
             Span::raw("  "),
             Span::styled(
-                format!(
-                    "{:<30} {:>5} {:>6} {:>7} {:>8}  {}",
-                    "Title", "Type", "Pages", "Chunks", "Status", "System"
-                ),
-                Style::default()
-                    .fg(theme::TEXT_MUTED)
-                    .add_modifier(Modifier::BOLD),
+                hdr(SortColumn::Title, 30, false),
+                if sort_col == SortColumn::Title { active_col_style } else { dim_col_style },
             ),
+            Span::raw(" "),
+            Span::styled(
+                hdr(SortColumn::Type, 5, true),
+                if sort_col == SortColumn::Type { active_col_style } else { dim_col_style },
+            ),
+            Span::raw(" "),
+            Span::styled(
+                hdr(SortColumn::Pages, 6, true),
+                if sort_col == SortColumn::Pages { active_col_style } else { dim_col_style },
+            ),
+            Span::raw(" "),
+            Span::styled(
+                hdr(SortColumn::Chunks, 7, true),
+                if sort_col == SortColumn::Chunks { active_col_style } else { dim_col_style },
+            ),
+            Span::raw(" "),
+            Span::styled(
+                hdr(SortColumn::Status, 8, true),
+                if sort_col == SortColumn::Status { active_col_style } else { dim_col_style },
+            ),
+            Span::raw("  "),
+            Span::styled("System", dim_col_style),
         ]));
 
         for item in items {
@@ -1758,6 +1889,8 @@ fn build_lines_filtered(
         Span::raw(":search "),
         Span::styled("Tab", Style::default().fg(theme::TEXT_MUTED)),
         Span::raw(":filters "),
+        Span::styled("s/S", Style::default().fg(theme::TEXT_MUTED)),
+        Span::raw(":sort "),
         Span::styled("a", Style::default().fg(theme::TEXT_MUTED)),
         Span::raw(":ingest "),
         Span::styled("r", Style::default().fg(theme::TEXT_MUTED)),
@@ -1846,7 +1979,7 @@ mod tests {
             error_count: 0,
         };
         let empty: Vec<&ItemDisplay> = vec![];
-        let lines = build_lines_filtered(&empty, &data, false);
+        let lines = build_lines_filtered(&empty, &data, false, SortColumn::Title, SortDirection::Asc);
         let text: String = lines
             .iter()
             .map(|l| {
@@ -1892,7 +2025,7 @@ mod tests {
             error_count: 0,
         };
         let refs: Vec<&ItemDisplay> = items.iter().collect();
-        let lines = build_lines_filtered(&refs, &data, false);
+        let lines = build_lines_filtered(&refs, &data, false, SortColumn::Title, SortDirection::Asc);
         let text: String = lines
             .iter()
             .map(|l| {
@@ -2105,7 +2238,7 @@ mod tests {
             error_count: 1,
         };
         let refs: Vec<&ItemDisplay> = items.iter().collect();
-        let lines = build_lines_filtered(&refs, &data, true);
+        let lines = build_lines_filtered(&refs, &data, true, SortColumn::Chunks, SortDirection::Desc);
         let text: String = lines
             .iter()
             .map(|l| l.spans.iter().map(|s| s.content.to_string()).collect::<String>())
@@ -2113,6 +2246,10 @@ mod tests {
             .join("\n");
         // When filtered, header should show "X of Y shown"
         assert!(text.contains("1 of 5 shown"), "Text was: {}", text);
+        // Sort indicator should appear on Chunks column (descending)
+        assert!(text.contains("Chunks▼"), "Sort indicator missing: {}", text);
+        // Other columns should NOT have indicators
+        assert!(!text.contains("Title▼") && !text.contains("Title▲"), "Unexpected sort arrow on Title");
     }
 
     #[test]

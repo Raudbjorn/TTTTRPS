@@ -319,12 +319,25 @@ impl SearchFilter {
 /// let results = vector_search(db, embedding, 10, filter.to_surql().as_deref()).await.unwrap();
 /// # }
 /// ```
+/// Expected embedding dimension for the HNSW index.
+pub const EMBEDDING_DIMENSION: usize = 768;
+
 pub async fn vector_search(
     db: &Surreal<Db>,
     embedding: Vec<f32>,
     limit: usize,
     filters: Option<&str>,
 ) -> Result<Vec<SearchResult>, StorageError> {
+    // Validate embedding dimensions match HNSW index configuration
+    if embedding.len() != EMBEDDING_DIMENSION {
+        return Err(StorageError::Query(format!(
+            "Embedding dimension mismatch: got {} dimensions, expected {} \
+             (HNSW index configured for nomic-embed-text)",
+            embedding.len(),
+            EMBEDDING_DIMENSION,
+        )));
+    }
+
     // Build filter clause - note: SurrealDB KNN syntax requires filters BEFORE the KNN operator
     // Example: WHERE flag = true AND embedding <|K,EFC|> $vec
     let filter_clause = filters

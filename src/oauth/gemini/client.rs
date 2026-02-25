@@ -148,6 +148,20 @@ impl<S: TokenStorage + 'static> CloudCodeClient<S> {
         self.oauth.exchange_code(code, state).await
     }
 
+    /// Complete the OAuth flow using an externally-provided PKCE verifier.
+    ///
+    /// Use this when the verifier has been stored outside the client instance.
+    pub async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> Result<super::auth::TokenInfo> {
+        self.oauth
+            .exchange_code_with_verifier(code, verifier, Some(state), Some(state))
+            .await
+    }
+
     /// Get the current access token.
     ///
     /// Automatically refreshes the token if it's expired.

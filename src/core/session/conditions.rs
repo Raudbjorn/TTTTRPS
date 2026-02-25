@@ -77,6 +77,99 @@ impl ConditionDuration {
         }
     }
 
+    /// Parse a human-readable duration string into a `ConditionDuration`.
+    ///
+    /// Supports formats like:
+    /// - `"3 turns"`, `"1 turn"` → `Turns(n)`
+    /// - `"2 rounds"`, `"1 round"` → `Rounds(n)`
+    /// - `"10 minutes"`, `"1 minute"` → `Minutes(n)`
+    /// - `"1 hour"`, `"24 hours"` → `Hours(n)`
+    /// - `"end of next turn"` → `EndOfNextTurn`
+    /// - `"start of next turn"` → `StartOfNextTurn`
+    /// - `"end of source turn"` → `EndOfSourceTurn`
+    /// - `"until removed"` → `UntilRemoved`
+    /// - `"permanent"` → `Permanent`
+    /// - `"until save DC 15 WIS"` → `UntilSave { dc, save_type, timing }`
+    /// - Anything else → `Custom(input)`
+    pub fn parse(input: &str) -> Self {
+        let s = input.trim().to_lowercase();
+
+        // Numeric + unit patterns
+        if let Some((n, unit)) = Self::parse_numeric_unit(&s) {
+            return match unit {
+                "turn" | "turns" => Self::Turns(n),
+                "round" | "rounds" => Self::Rounds(n),
+                "minute" | "minutes" | "min" | "mins" => Self::Minutes(n),
+                "hour" | "hours" | "hr" | "hrs" => Self::Hours(n),
+                _ => Self::Custom(input.to_string()),
+            };
+        }
+
+        // Named durations
+        if s == "end of next turn" || s == "eont" {
+            return Self::EndOfNextTurn;
+        }
+        if s == "start of next turn" || s == "sont" {
+            return Self::StartOfNextTurn;
+        }
+        if s.contains("end of source") || s == "eost" {
+            return Self::EndOfSourceTurn;
+        }
+        if s == "until removed" || s == "indefinite" {
+            return Self::UntilRemoved;
+        }
+        if s == "permanent" || s == "perm" {
+            return Self::Permanent;
+        }
+
+        // "until save DC <n> <type>" pattern
+        if s.starts_with("until save") {
+            return Self::parse_until_save(&s);
+        }
+
+        // "until <trigger>"
+        if let Some(trigger) = s.strip_prefix("until ") {
+            return Self::UntilTrigger(trigger.to_string());
+        }
+
+        Self::Custom(input.to_string())
+    }
+
+    /// Parse "N unit" pattern from a string.
+    fn parse_numeric_unit(s: &str) -> Option<(u32, &str)> {
+        let mut parts = s.split_whitespace();
+        let n: u32 = parts.next()?.parse().ok()?;
+        let unit = parts.next()?;
+        Some((n, unit))
+    }
+
+    /// Parse "until save DC <n> <type>" pattern.
+    fn parse_until_save(s: &str) -> Self {
+        // Try: "until save dc 15 wis" or "until save dc15 wisdom"
+        let parts: Vec<&str> = s.split_whitespace().collect();
+        let mut dc = 10u32;
+        let mut save_type = "CON".to_string();
+
+        for (i, part) in parts.iter().enumerate() {
+            if *part == "dc" {
+                if let Some(next) = parts.get(i + 1) {
+                    if let Ok(n) = next.parse::<u32>() {
+                        dc = n;
+                        if let Some(st) = parts.get(i + 2) {
+                            save_type = st.to_uppercase();
+                        }
+                    }
+                }
+            }
+        }
+
+        Self::UntilSave {
+            save_type,
+            dc,
+            timing: SaveTiming::EndOfTurn,
+        }
+    }
+
     /// Whether this duration expires with time
     pub fn is_timed(&self) -> bool {
         matches!(
@@ -1009,5 +1102,40 @@ mod tests {
         tracker.add_condition(exhaustion1).unwrap();
         let result = tracker.add_condition(exhaustion2);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_parse_condition_duration_numeric() {
+        assert_eq!(ConditionDuration::parse("3 turns"), ConditionDuration::Turns(3));
+        assert_eq!(ConditionDuration::parse("1 round"), ConditionDuration::Rounds(1));
+        assert_eq!(ConditionDuration::parse("10 minutes"), ConditionDuration::Minutes(10));
+        assert_eq!(ConditionDuration::parse("1 hour"), ConditionDuration::Hours(1));
+    }
+
+    #[test]
+    fn test_parse_condition_duration_named() {
+        assert_eq!(ConditionDuration::parse("end of next turn"), ConditionDuration::EndOfNextTurn);
+        assert_eq!(ConditionDuration::parse("start of next turn"), ConditionDuration::StartOfNextTurn);
+        assert_eq!(ConditionDuration::parse("until removed"), ConditionDuration::UntilRemoved);
+        assert_eq!(ConditionDuration::parse("permanent"), ConditionDuration::Permanent);
+    }
+
+    #[test]
+    fn test_parse_condition_duration_save() {
+        match ConditionDuration::parse("until save dc 15 wis") {
+            ConditionDuration::UntilSave { dc, save_type, .. } => {
+                assert_eq!(dc, 15);
+                assert_eq!(save_type, "WIS");
+            }
+            other => panic!("Expected UntilSave, got: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_condition_duration_custom() {
+        match ConditionDuration::parse("some weird thing") {
+            ConditionDuration::Custom(s) => assert_eq!(s, "some weird thing"),
+            other => panic!("Expected Custom, got: {:?}", other),
+        }
     }
 }

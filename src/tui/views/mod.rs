@@ -12,6 +12,7 @@ pub mod generation;
 pub mod ingestion;
 pub mod library;
 pub mod locations;
+pub mod notes;
 pub mod npcs;
 pub mod personality;
 pub mod rag;

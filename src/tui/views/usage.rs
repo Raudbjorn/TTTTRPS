@@ -337,7 +337,8 @@ impl UsageViewState {
                 ),
             ]));
 
-            // Budget bar
+            // Budget gauge — rendered as a special line
+            // (We push a placeholder and render the Gauge widget after Paragraph)
             let bar_width = 30usize;
             let filled = ((pct / 100.0) * bar_width as f64).min(bar_width as f64) as usize;
             let empty = bar_width.saturating_sub(filled);
@@ -345,6 +346,7 @@ impl UsageViewState {
                 Span::raw("  "),
                 Span::styled("█".repeat(filled), Style::default().fg(color)),
                 Span::styled("░".repeat(empty), Style::default().fg(theme::TEXT_DIM)),
+                Span::styled(format!(" {:.0}%", pct), Style::default().fg(color)),
             ]));
         } else {
             lines.push(Line::from(vec![
@@ -411,14 +413,26 @@ impl UsageViewState {
         )));
         lines.push(Line::raw(""));
 
+        let max_cost = data
+            .providers
+            .iter()
+            .map(|p| p.total_cost)
+            .fold(0.0f64, f64::max)
+            .max(0.001); // avoid div by zero
+
         for p in &data.providers {
             let tokens = p.input_tokens + p.output_tokens;
+            let bar_len = ((p.total_cost / max_cost) * 20.0).round() as usize;
+            let bar_empty = 20usize.saturating_sub(bar_len);
             lines.push(Line::from(vec![
                 Span::raw("  "),
                 Span::styled(
-                    format!("{:<16}", p.name),
+                    format!("{:<12}", p.name),
                     Style::default().fg(theme::PRIMARY_LIGHT),
                 ),
+                Span::styled("▓".repeat(bar_len), Style::default().fg(theme::PRIMARY)),
+                Span::styled("░".repeat(bar_empty), Style::default().fg(theme::TEXT_DIM)),
+                Span::raw(" "),
                 Span::styled(
                     format!("${:.4}", p.total_cost),
                     Style::default().fg(theme::TEXT),
@@ -630,6 +644,27 @@ impl UsageViewState {
                         "N/A".to_string()
                     },
                     Style::default().fg(theme::TEXT),
+                ),
+            ]));
+
+            // Success rate bar
+            let rate_color = if p.success_rate >= 0.95 {
+                theme::SUCCESS
+            } else if p.success_rate >= 0.80 {
+                theme::WARNING
+            } else {
+                theme::ERROR
+            };
+            let rate_bar = ((p.success_rate * 20.0).round() as usize).min(20);
+            let rate_empty = 20usize.saturating_sub(rate_bar);
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled("Success:      ", Style::default().fg(theme::TEXT_MUTED)),
+                Span::styled("█".repeat(rate_bar), Style::default().fg(rate_color)),
+                Span::styled("░".repeat(rate_empty), Style::default().fg(theme::TEXT_DIM)),
+                Span::styled(
+                    format!(" {:.1}%", p.success_rate * 100.0),
+                    Style::default().fg(rate_color),
                 ),
             ]));
         }

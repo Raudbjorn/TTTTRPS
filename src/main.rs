@@ -2,6 +2,7 @@ use std::io;
 use std::time::Duration;
 
 use crossterm::{
+    event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -15,7 +16,7 @@ use ttttrps::tui::services::Services;
 /// Restore terminal state — called from panic hook and normal exit.
 fn restore_terminal() {
     let _ = disable_raw_mode();
-    let _ = execute!(io::stdout(), LeaveAlternateScreen);
+    let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
 }
 
 /// Install a panic hook that restores the terminal before printing the panic.
@@ -65,6 +66,9 @@ async fn main() {
         eprintln!("Failed to enter alternate screen: {e}");
         std::process::exit(1);
     }
+    if config.tui.mouse_enabled {
+        execute!(stdout, EnableMouseCapture).ok();
+    }
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = match Terminal::new(backend) {
         Ok(t) => t,
@@ -76,7 +80,7 @@ async fn main() {
     };
 
     // Create app state and run the event loop
-    let mut app = AppState::new(event_rx, event_tx, services);
+    let mut app = AppState::new(event_rx, event_tx, services, config.tui.mouse_enabled);
     let tick_rate = Duration::from_millis(config.tui.tick_rate_ms);
 
     let result = app.run(&mut terminal, tick_rate).await;

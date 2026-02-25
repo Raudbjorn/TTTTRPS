@@ -121,6 +121,22 @@ impl<S: TokenStorage + 'static> ClaudeClient<S> {
         Ok(token.into())
     }
 
+    /// Complete the OAuth flow using an externally-provided PKCE verifier.
+    ///
+    /// Use this when the verifier has been stored outside the provider instance.
+    pub async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> Result<TokenInfo> {
+        let oauth = self.oauth.read().await;
+        let token = oauth.exchange_code_with_verifier(code, verifier, state).await?;
+        drop(oauth);
+        *self.cached_token.write().await = None;
+        Ok(token.into())
+    }
+
     /// Log out and remove stored credentials.
     pub async fn logout(&self) -> Result<()> {
         self.oauth.read().await.logout().await?;

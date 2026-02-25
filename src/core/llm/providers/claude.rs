@@ -152,10 +152,19 @@ pub struct ClaudeProvider {
 trait ClaudeClientTrait: Send + Sync {
     async fn is_authenticated(&self) -> crate::oauth::claude::Result<bool>;
     async fn start_oauth_flow(&self) -> crate::oauth::claude::Result<String>;
+    async fn start_oauth_flow_with_state(
+        &self,
+    ) -> crate::oauth::claude::Result<(String, crate::oauth::claude::auth::OAuthFlowState)>;
     async fn complete_oauth_flow(
         &self,
         code: &str,
         state: Option<&str>,
+    ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo>;
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
     ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo>;
     async fn logout(&self) -> crate::oauth::claude::Result<()>;
     async fn get_token_info(&self) -> crate::oauth::claude::Result<Option<crate::oauth::claude::TokenInfo>>;
@@ -192,12 +201,27 @@ impl ClaudeClientTrait for FileStorageClient {
         self.client.start_oauth_flow().await
     }
 
+    async fn start_oauth_flow_with_state(
+        &self,
+    ) -> crate::oauth::claude::Result<(String, crate::oauth::claude::auth::OAuthFlowState)> {
+        self.client.start_oauth_flow_with_state().await
+    }
+
     async fn complete_oauth_flow(
         &self,
         code: &str,
         state: Option<&str>,
     ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo> {
         self.client.complete_oauth_flow(code, state).await
+    }
+
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo> {
+        self.client.complete_oauth_flow_with_verifier(code, verifier, state).await
     }
 
     async fn logout(&self) -> crate::oauth::claude::Result<()> {
@@ -285,12 +309,27 @@ impl ClaudeClientTrait for KeyringStorageClient {
         self.client.start_oauth_flow().await
     }
 
+    async fn start_oauth_flow_with_state(
+        &self,
+    ) -> crate::oauth::claude::Result<(String, crate::oauth::claude::auth::OAuthFlowState)> {
+        self.client.start_oauth_flow_with_state().await
+    }
+
     async fn complete_oauth_flow(
         &self,
         code: &str,
         state: Option<&str>,
     ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo> {
         self.client.complete_oauth_flow(code, state).await
+    }
+
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo> {
+        self.client.complete_oauth_flow_with_verifier(code, verifier, state).await
     }
 
     async fn logout(&self) -> crate::oauth::claude::Result<()> {
@@ -376,12 +415,27 @@ impl ClaudeClientTrait for MemoryStorageClient {
         self.client.start_oauth_flow().await
     }
 
+    async fn start_oauth_flow_with_state(
+        &self,
+    ) -> crate::oauth::claude::Result<(String, crate::oauth::claude::auth::OAuthFlowState)> {
+        self.client.start_oauth_flow_with_state().await
+    }
+
     async fn complete_oauth_flow(
         &self,
         code: &str,
         state: Option<&str>,
     ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo> {
         self.client.complete_oauth_flow(code, state).await
+    }
+
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::claude::Result<crate::oauth::claude::TokenInfo> {
+        self.client.complete_oauth_flow_with_verifier(code, verifier, state).await
     }
 
     async fn logout(&self) -> crate::oauth::claude::Result<()> {
@@ -602,6 +656,19 @@ impl ClaudeProvider {
             .map_err(|e| LLMError::AuthError(format!("Failed to start OAuth flow: {}", e)))
     }
 
+    /// Start the OAuth authorization flow, returning both URL and PKCE state.
+    ///
+    /// Use this when you need to persist the verifier across separate start/complete calls.
+    pub async fn start_oauth_flow_with_state(
+        &self,
+    ) -> Result<(String, String, String)> {
+        self.client
+            .start_oauth_flow_with_state()
+            .await
+            .map(|(url, state)| (url, state.pkce.verifier.clone(), state.state.clone()))
+            .map_err(|e| LLMError::AuthError(format!("Failed to start OAuth flow: {}", e)))
+    }
+
     /// Complete the OAuth flow by exchanging the authorization code.
     ///
     /// Call this with the code the user received after authorization.
@@ -611,6 +678,24 @@ impl ClaudeProvider {
             .await
             .map_err(|e| LLMError::AuthError(format!("Failed to complete OAuth flow: {}", e)))?;
         info!("OAuth flow completed successfully");
+        Ok(())
+    }
+
+    /// Complete the OAuth flow using an externally-provided PKCE verifier.
+    ///
+    /// Use this when the verifier has been stored outside the provider instance
+    /// (e.g. persisted across start/complete calls in the TUI modal).
+    pub async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> Result<()> {
+        self.client
+            .complete_oauth_flow_with_verifier(code, verifier, state)
+            .await
+            .map_err(|e| LLMError::AuthError(format!("Failed to complete OAuth flow: {}", e)))?;
+        info!("OAuth flow completed successfully (with external verifier)");
         Ok(())
     }
 

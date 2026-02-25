@@ -9,9 +9,11 @@
 //! - **OAuthPkce**: browser-based PKCE flow (Claude, Gemini)
 //! - **DeviceCode**: GitHub Device Code flow (Copilot)
 
+use std::cell::Cell;
+
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{
-    layout::{Alignment, Rect},
+    layout::{Alignment, Position, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
@@ -73,7 +75,13 @@ fn fields_for_provider(meta: &ProviderMeta) -> Vec<FormField> {
 #[derive(Debug)]
 enum OAuthPkcePhase {
     /// Browser opened — waiting for user to paste authorization code.
-    WaitingForCode { auth_url: String },
+    WaitingForCode {
+        auth_url: String,
+        /// PKCE code verifier (needed for token exchange).
+        verifier: String,
+        /// CSRF state parameter.
+        state: String,
+    },
     /// Exchanging code for token.
     Exchanging,
     /// Flow completed successfully.
@@ -187,6 +195,8 @@ pub struct SettingsState {
     input: InputBuffer,
     data_rx: mpsc::UnboundedReceiver<SettingsData>,
     data_tx: mpsc::UnboundedSender<SettingsData>,
+    /// Cached screen rect of the "Paste + Save" button for mouse hit-testing.
+    paste_btn_rect: Cell<Option<Rect>>,
 }
 
 impl SettingsState {
@@ -202,6 +212,7 @@ impl SettingsState {
             input: InputBuffer::new(),
             data_rx,
             data_tx,
+            paste_btn_rect: Cell::new(None),
         }
     }
 
@@ -375,7 +386,7 @@ impl SettingsState {
         match event {
             AppEvent::OAuthFlowResult { provider_id, result } => {
                 match result {
-                    Ok(auth_url) => {
+                    Ok(started) => {
                         // PKCE flow started — show the code-paste modal
                         let display_name = find_provider_meta(provider_id)
                             .map(|m| m.display_name.to_string())
@@ -385,7 +396,9 @@ impl SettingsState {
                             provider_id: provider_id.clone(),
                             display_name,
                             phase: OAuthPkcePhase::WaitingForCode {
-                                auth_url: auth_url.clone(),
+                                auth_url: started.auth_url.clone(),
+                                verifier: started.verifier.clone(),
+                                state: started.state.clone(),
                             },
                         });
                     }
@@ -393,6 +406,28 @@ impl SettingsState {
                         let display_name = find_provider_meta(provider_id)
                             .map(|m| m.display_name.to_string())
                             .unwrap_or_else(|| provider_id.clone());
+                        self.modal = Some(SettingsModal::OAuthPkceFlow {
+                            provider_id: provider_id.clone(),
+                            display_name,
+                            phase: OAuthPkcePhase::Error(msg.clone()),
+                        });
+                    }
+                }
+            }
+            AppEvent::OAuthFlowComplete { provider_id, result } => {
+                let display_name = find_provider_meta(provider_id)
+                    .map(|m| m.display_name.to_string())
+                    .unwrap_or_else(|| provider_id.clone());
+                match result {
+                    Ok(()) => {
+                        self.modal = Some(SettingsModal::OAuthPkceFlow {
+                            provider_id: provider_id.clone(),
+                            display_name,
+                            phase: OAuthPkcePhase::Success,
+                        });
+                        self.load(services);
+                    }
+                    Err(msg) => {
                         self.modal = Some(SettingsModal::OAuthPkceFlow {
                             provider_id: provider_id.clone(),
                             display_name,
@@ -771,19 +806,51 @@ impl SettingsState {
                         // Close modal (cancel flow)
                     }
                     (KeyModifiers::NONE, KeyCode::Enter) => {
-                        match &phase {
-                            OAuthPkcePhase::WaitingForCode { .. } => {
+                        match phase {
+                            OAuthPkcePhase::WaitingForCode { auth_url: _, verifier, state } => {
                                 // User pasted code and hit Enter — exchange it
-                                let auth_code = self.input.take();
+                                // The callback page returns code#state — split on '#'
+                                let raw = self.input.take();
+                                let mut parts = raw.splitn(2, '#');
+                                let auth_code = parts.next().unwrap_or(&raw).trim().to_string();
+                                let embedded_state = parts.next().map(|s| s.trim().to_string());
+
                                 if auth_code.is_empty() {
                                     self.modal = Some(SettingsModal::OAuthPkceFlow {
                                         provider_id,
                                         display_name,
                                         phase: OAuthPkcePhase::WaitingForCode {
                                             auth_url: String::new(),
+                                            verifier,
+                                            state,
                                         },
                                     });
+                                } else if let Some(ref received) = embedded_state {
+                                    if received != &state {
+                                        // CSRF state mismatch — reject
+                                        self.modal = Some(SettingsModal::OAuthPkceFlow {
+                                            provider_id,
+                                            display_name,
+                                            phase: OAuthPkcePhase::Error(
+                                                "State mismatch — the authorization code does not belong to this session. Please restart the flow.".to_string()
+                                            ),
+                                        });
+                                    } else {
+                                        self.modal = Some(SettingsModal::OAuthPkceFlow {
+                                            provider_id: provider_id.clone(),
+                                            display_name: display_name.clone(),
+                                            phase: OAuthPkcePhase::Exchanging,
+                                        });
+                                        self.complete_oauth_pkce(
+                                            &provider_id,
+                                            &auth_code,
+                                            &verifier,
+                                            &state,
+                                            services,
+                                        );
+                                    }
                                 } else {
+                                    // No embedded state (user pasted bare code) — proceed
                                     self.modal = Some(SettingsModal::OAuthPkceFlow {
                                         provider_id: provider_id.clone(),
                                         display_name: display_name.clone(),
@@ -792,6 +859,8 @@ impl SettingsState {
                                     self.complete_oauth_pkce(
                                         &provider_id,
                                         &auth_code,
+                                        &verifier,
+                                        &state,
                                         services,
                                     );
                                 }
@@ -927,13 +996,14 @@ impl SettingsState {
 
         tokio::spawn(async move {
             use crate::core::llm::providers::{ClaudeProvider, GeminiProvider};
+            use crate::tui::events::OAuthStarted;
 
-            let result = if pid == "claude" {
+            let result: Result<OAuthStarted, String> = if pid == "claude" {
                 match ClaudeProvider::from_storage_name("auto", model, 8192) {
-                    Ok(claude) => match claude.start_oauth_flow().await {
-                        Ok(auth_url) => {
+                    Ok(claude) => match claude.start_oauth_flow_with_state().await {
+                        Ok((auth_url, verifier, state)) => {
                             let _ = open::that(&auth_url);
-                            Ok(auth_url)
+                            Ok(OAuthStarted { auth_url, verifier, state })
                         }
                         Err(e) => Err(format!("{e}")),
                     },
@@ -942,9 +1012,13 @@ impl SettingsState {
             } else if pid == "gemini" {
                 match GeminiProvider::from_storage_name("auto", model, 8192) {
                     Ok(gemini) => match gemini.start_oauth_flow().await {
-                        Ok((auth_url, _state)) => {
+                        Ok((auth_url, flow_state)) => {
                             let _ = open::that(&auth_url);
-                            Ok(auth_url)
+                            Ok(OAuthStarted {
+                                auth_url,
+                                verifier: flow_state.code_verifier,
+                                state: flow_state.state,
+                            })
                         }
                         Err(e) => Err(format!("{e}")),
                     },
@@ -965,10 +1039,14 @@ impl SettingsState {
         &self,
         provider_id: &str,
         auth_code: &str,
+        verifier: &str,
+        state: &str,
         services: &Services,
     ) {
         let pid = provider_id.to_string();
         let code = auth_code.to_string();
+        let verifier = verifier.to_string();
+        let state = state.to_string();
         let event_tx = services.event_tx.clone();
         let mut llm = services.llm.clone();
 
@@ -989,7 +1067,7 @@ impl SettingsState {
             let result = if pid == "claude" {
                 match ClaudeProvider::from_storage_name("auto", model.clone(), 8192) {
                     Ok(claude) => claude
-                        .complete_oauth_flow(&code)
+                        .complete_oauth_flow_with_verifier(&code, &verifier, &state)
                         .await
                         .map_err(|e| format!("{e}")),
                     Err(e) => Err(format!("Failed to create Claude provider: {e}")),
@@ -997,7 +1075,7 @@ impl SettingsState {
             } else if pid == "gemini" {
                 match GeminiProvider::from_storage_name("auto", model.clone(), 8192) {
                     Ok(gemini) => gemini
-                        .complete_oauth_flow(&code, None)
+                        .complete_oauth_flow_with_verifier(&code, &verifier, &state)
                         .await
                         .map_err(|e| format!("{e}")),
                     Err(e) => Err(format!("Failed to create Gemini provider: {e}")),
@@ -1009,15 +1087,17 @@ impl SettingsState {
             match result {
                 Ok(()) => {
                     // Re-create provider with stored tokens and add to router
+                    // Remove stale provider first to avoid duplicates
+                    llm.remove_provider(&pid).await;
                     let fresh = provider_config.create_provider();
                     llm.add_provider(fresh).await;
-                    let _ = event_tx.send(AppEvent::OAuthFlowResult {
+                    let _ = event_tx.send(AppEvent::OAuthFlowComplete {
                         provider_id: pid,
-                        result: Ok("success".to_string()),
+                        result: Ok(()),
                     });
                 }
                 Err(e) => {
-                    let _ = event_tx.send(AppEvent::OAuthFlowResult {
+                    let _ = event_tx.send(AppEvent::OAuthFlowComplete {
                         provider_id: pid,
                         result: Err(e),
                     });
@@ -1112,7 +1192,8 @@ impl SettingsState {
 
                         match copilot.complete_auth(github_token).await {
                             Ok(()) => {
-                                // Add provider to router
+                                // Remove stale provider first, then add fresh
+                                llm.remove_provider(&pid).await;
                                 let fresh = provider_config.create_provider();
                                 llm.add_provider(fresh).await;
                                 let _ = event_tx.send(AppEvent::DeviceFlowUpdate {
@@ -1130,9 +1211,11 @@ impl SettingsState {
                         return;
                     }
                     Err(e) => {
+                        let raw = format!("{e}");
+                        let classified = crate::services::oauth::classify_copilot_error(&raw);
                         let _ = event_tx.send(AppEvent::DeviceFlowUpdate {
                             provider_id: pid,
-                            update: DeviceFlowUpdateKind::Error(format!("{e}")),
+                            update: DeviceFlowUpdateKind::Error(classified.to_string()),
                         });
                         return;
                     }
@@ -1221,15 +1304,77 @@ impl SettingsState {
         }
     }
 
-    fn scroll_down(&mut self, n: usize) {
+    pub fn scroll_down(&mut self, n: usize) {
         self.scroll = self
             .scroll
             .saturating_add(n)
             .min(self.lines_cache.len().saturating_sub(1));
     }
 
-    fn scroll_up(&mut self, n: usize) {
+    pub fn scroll_up(&mut self, n: usize) {
         self.scroll = self.scroll.saturating_sub(n);
+    }
+
+    /// Handle a mouse click at absolute screen coordinates.
+    /// Returns `true` if the click was consumed (hit the Paste+Save button).
+    pub fn handle_mouse_click(&mut self, col: u16, row: u16, services: &Services) -> bool {
+        let Some(btn_rect) = self.paste_btn_rect.get() else {
+            return false;
+        };
+        if !btn_rect.contains(Position::new(col, row)) {
+            return false;
+        }
+
+        // Read clipboard
+        let text = match arboard::Clipboard::new().and_then(|mut cb| cb.get_text()) {
+            Ok(t) if !t.trim().is_empty() => t.trim().to_string(),
+            Ok(_) => {
+                if let Some(SettingsModal::ConfigureProvider { ref mut error, .. }) = self.modal {
+                    *error = Some("Clipboard is empty".into());
+                }
+                return true;
+            }
+            Err(e) => {
+                if let Some(SettingsModal::ConfigureProvider { ref mut error, .. }) = self.modal {
+                    *error = Some(format!("Clipboard error: {e}"));
+                }
+                return true;
+            }
+        };
+
+        // Take the modal, paste into the focused field, and save
+        if let Some(SettingsModal::ConfigureProvider {
+            meta,
+            fields,
+            focused_field,
+            mut field_values,
+            ..
+        }) = self.modal.take()
+        {
+            // Also flush the current input buffer into field_values
+            field_values[focused_field] = text;
+            self.input.clear();
+
+            match self.save_provider(meta, &fields, &field_values, services) {
+                Ok(()) => {
+                    self.load(services);
+                }
+                Err(err) => {
+                    // Reload input with the pasted value
+                    for c in field_values[focused_field].chars() {
+                        self.input.insert_char(c);
+                    }
+                    self.modal = Some(SettingsModal::ConfigureProvider {
+                        meta,
+                        fields,
+                        focused_field,
+                        field_values,
+                        error: Some(err),
+                    });
+                }
+            }
+        }
+        true
     }
 
     // ── Rendering ─────────────────────────────────────────────────────
@@ -1273,6 +1418,8 @@ impl SettingsState {
         // Render modal overlay if active
         if let Some(ref modal) = self.modal {
             self.render_modal(frame, area, modal);
+        } else {
+            self.paste_btn_rect.set(None);
         }
     }
 
@@ -1389,7 +1536,7 @@ impl SettingsState {
         field_values: &[String],
         error: Option<&str>,
     ) {
-        let modal_height = (fields.len() as u16 * 3 + 8).min(area.height - 4);
+        let modal_height = (fields.len() as u16 * 3 + 10).min(area.height - 4);
         let modal_width = 48.min(area.width - 4);
         let modal = centered_fixed(modal_width, modal_height, area);
 
@@ -1469,6 +1616,32 @@ impl SettingsState {
                 Span::styled(err.to_string(), Style::default().fg(theme::ERROR)),
             ]));
         }
+
+        // "Paste + Save" button
+        let btn_text = " Paste + Save ";
+        let btn_line_idx = lines.len();
+        let btn_pad = (inner.width as usize).saturating_sub(btn_text.len()) / 2;
+        lines.push(Line::from(vec![
+            Span::raw(" ".repeat(btn_pad)),
+            Span::styled(
+                btn_text,
+                Style::default()
+                    .fg(theme::BG_BASE)
+                    .bg(theme::ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]));
+        lines.push(Line::raw(""));
+
+        // Cache button screen rect for mouse hit-testing
+        let btn_screen_y = inner.y + btn_line_idx as u16;
+        let btn_screen_x = inner.x + btn_pad as u16;
+        self.paste_btn_rect.set(Some(Rect::new(
+            btn_screen_x,
+            btn_screen_y,
+            btn_text.len() as u16,
+            1,
+        )));
 
         // Footer
         lines.push(Line::from(vec![

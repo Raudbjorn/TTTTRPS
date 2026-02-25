@@ -265,10 +265,12 @@ impl Services {
             .insert(provider_id.to_string(), config.without_secret());
         app_config.save()?;
 
-        // Add to live router
+        // Remove stale provider (if any) then add fresh to live router
         let provider = config.create_provider();
         let mut llm = self.llm.clone();
+        let pid = provider_id.to_string();
         tokio::spawn(async move {
+            llm.remove_provider(&pid).await;
             llm.add_provider(provider).await;
         });
 

@@ -63,7 +63,7 @@ pub struct GitHubTokenResponse {
 /// `camelCase`** — that requires maintaining fragile per-field `alias`
 /// attributes and has caused multiple regressions.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case")]
 pub struct CopilotTokenResponse {
     /// The Copilot API token.
     pub token: String,
@@ -107,6 +107,10 @@ pub struct CopilotTokenResponse {
     /// Tracking ID for this token issuance.
     #[serde(default)]
     pub tracking_id: Option<String>,
+
+    /// Agent mode auto-approval flag (added by GitHub mid-2025).
+    #[serde(default)]
+    pub agent_mode_auto_approval: bool,
 }
 
 impl CopilotTokenResponse {

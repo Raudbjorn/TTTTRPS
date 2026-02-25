@@ -161,6 +161,12 @@ trait GeminiClientTrait: Send + Sync {
         code: &str,
         state: Option<&str>,
     ) -> crate::oauth::gemini::Result<TokenInfo>;
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::gemini::Result<TokenInfo>;
     async fn logout(&self) -> crate::oauth::gemini::Result<()>;
     async fn get_token_info(&self) -> crate::oauth::gemini::Result<Option<TokenInfo>>;
     async fn send_message(
@@ -206,6 +212,15 @@ impl GeminiClientTrait for FileStorageClient {
         state: Option<&str>,
     ) -> crate::oauth::gemini::Result<TokenInfo> {
         self.client.complete_oauth_flow(code, state).await
+    }
+
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::gemini::Result<TokenInfo> {
+        self.client.complete_oauth_flow_with_verifier(code, verifier, state).await
     }
 
     async fn logout(&self) -> crate::oauth::gemini::Result<()> {
@@ -311,6 +326,15 @@ impl GeminiClientTrait for KeyringStorageClient {
         self.client.complete_oauth_flow(code, state).await
     }
 
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::gemini::Result<TokenInfo> {
+        self.client.complete_oauth_flow_with_verifier(code, verifier, state).await
+    }
+
     async fn logout(&self) -> crate::oauth::gemini::Result<()> {
         self.client.logout().await
     }
@@ -410,6 +434,15 @@ impl GeminiClientTrait for MemoryStorageClient {
         state: Option<&str>,
     ) -> crate::oauth::gemini::Result<TokenInfo> {
         self.client.complete_oauth_flow(code, state).await
+    }
+
+    async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> crate::oauth::gemini::Result<TokenInfo> {
+        self.client.complete_oauth_flow_with_verifier(code, verifier, state).await
     }
 
     async fn logout(&self) -> crate::oauth::gemini::Result<()> {
@@ -767,6 +800,24 @@ impl GeminiProvider {
             .await
             .map_err(|e| LLMError::AuthError(format!("Failed to complete OAuth flow: {}", e)))?;
         info!("OAuth flow completed successfully for Gemini");
+        Ok(())
+    }
+
+    /// Complete the OAuth flow using an externally-provided PKCE verifier.
+    ///
+    /// Use this when the verifier has been stored outside the provider instance
+    /// (e.g. persisted across start/complete calls in the TUI modal).
+    pub async fn complete_oauth_flow_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> Result<()> {
+        self.client
+            .complete_oauth_flow_with_verifier(code, verifier, state)
+            .await
+            .map_err(|e| LLMError::AuthError(format!("Failed to complete OAuth flow: {}", e)))?;
+        info!("OAuth flow completed successfully for Gemini (with external verifier)");
         Ok(())
     }
 

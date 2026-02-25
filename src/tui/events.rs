@@ -26,10 +26,15 @@ pub enum AppEvent {
     Action(Action),
     /// Notification to display to the user.
     Notification(Notification),
-    /// OAuth PKCE flow result (Claude/Gemini).
+    /// OAuth PKCE flow started (Claude/Gemini) — carries PKCE state.
     OAuthFlowResult {
         provider_id: String,
-        result: Result<String, String>,
+        result: Result<OAuthStarted, String>,
+    },
+    /// OAuth PKCE flow completed — token exchange succeeded or failed.
+    OAuthFlowComplete {
+        provider_id: String,
+        result: Result<(), String>,
     },
     /// Device Code flow update (Copilot).
     DeviceFlowUpdate {
@@ -48,8 +53,21 @@ pub enum AppEvent {
     },
     /// RAG context chunks retrieved for the chat pane.
     RagChunksRetrieved(Vec<RagChunkDisplay>),
+    /// Database health check result.
+    DbHealthUpdate(bool),
     /// Request to quit the application.
     Quit,
+}
+
+/// Successful OAuth flow start — carries PKCE state for completion.
+#[derive(Debug, Clone)]
+pub struct OAuthStarted {
+    /// Authorization URL to open in browser.
+    pub auth_url: String,
+    /// PKCE code verifier (needed for token exchange).
+    pub verifier: String,
+    /// CSRF state parameter.
+    pub state: String,
 }
 
 /// A retrieved RAG context chunk displayed in the RAG pane.
@@ -122,8 +140,9 @@ pub enum Action {
     // Navigation — cycling
     TabNext,
     TabPrev,
-    // Sidebar
+    // Sidebar / panes
     ToggleSidebar,
+    ToggleRightPane,
 
     // Modals
     OpenCommandPalette,

@@ -298,6 +298,63 @@ impl<S: TokenStorage> OAuthFlow<S> {
         Ok(token)
     }
 
+    /// Exchange an authorization code using an externally-provided verifier.
+    ///
+    /// Use this when the PKCE verifier has been stored externally (e.g. in the TUI modal)
+    /// rather than relying on `self.flow_state`.
+    ///
+    /// # Arguments
+    ///
+    /// * `code` - The authorization code from the callback
+    /// * `verifier` - The PKCE code verifier
+    /// * `state` - The state parameter (used as both expected and received for consistency)
+    #[instrument(skip(self, code, verifier))]
+    pub async fn exchange_code_with_verifier(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> Result<TokenInfo> {
+        // Token exchange uses JSON body (NOT form-encoded)
+        let response = self
+            .http_client
+            .post(&self.config.token_url)
+            .header("Content-Type", "application/json")
+            .json(&TokenRequest {
+                code,
+                grant_type: "authorization_code",
+                client_id: &self.config.client_id,
+                redirect_uri: &self.config.redirect_uri,
+                code_verifier: verifier,
+                state: Some(state),
+            })
+            .send()
+            .await?;
+
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let body = response.text().await.unwrap_or_default();
+            warn!(status, body = %body, "Token exchange failed");
+            return Err(Error::oauth(format!(
+                "Token exchange failed ({}): {}",
+                status, body
+            )));
+        }
+
+        let token_response: TokenResponse = response.json().await?;
+        let token = TokenInfo::new(
+            token_response.access_token,
+            token_response.refresh_token,
+            token_response.expires_in,
+        );
+
+        // Save the token
+        self.storage.save(PROVIDER_ID, &token).await?;
+        info!("Token exchange successful (with external verifier), token saved");
+
+        Ok(token)
+    }
+
     /// Refresh an existing token.
     #[instrument(skip(self))]
     pub async fn refresh_token(&self) -> Result<TokenInfo> {

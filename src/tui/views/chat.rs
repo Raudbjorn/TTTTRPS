@@ -486,6 +486,11 @@ impl ChatState {
         self.rag_pane_open
     }
 
+    /// Get the current RAG chunks for display.
+    pub fn rag_chunks(&self) -> &[RagChunkDisplay] {
+        &self.rag_chunks
+    }
+
     /// Replace the RAG chunks shown in the context pane.
     pub fn set_rag_chunks(&mut self, chunks: Vec<RagChunkDisplay>) {
         self.rag_chunks = chunks;
@@ -1032,14 +1037,14 @@ impl ChatState {
         }));
     }
 
-    fn build_system_prompt(&self) -> String {
+    fn build_system_prompt(&self, personality_prompt: Option<&str>) -> String {
         match &self.context {
             ChatContext::General => DEFAULT_SYSTEM_PROMPT.to_string(),
             ChatContext::Npc { npc, mode, .. } => {
                 let extended = parse_npc_extended_data(npc);
                 match mode {
-                    NpcChatMode::About => build_about_mode_prompt(npc, &extended, None),
-                    NpcChatMode::Voice => build_voice_mode_prompt(npc, &extended, None),
+                    NpcChatMode::About => build_about_mode_prompt(npc, &extended, personality_prompt),
+                    NpcChatMode::Voice => build_voice_mode_prompt(npc, &extended, personality_prompt),
                 }
             }
         }
@@ -1149,7 +1154,21 @@ impl ChatState {
                 .collect()
         };
 
-        let base_system_prompt = self.build_system_prompt();
+        // Resolve personality profile for NPC prompts (if linked)
+        let personality_prompt = if let ChatContext::Npc { ref npc, .. } = self.context {
+            npc.personality_id.as_ref().and_then(|pid| {
+                services
+                    .personality
+                    .store()
+                    .get(pid)
+                    .ok()
+                    .map(|p| p.to_system_prompt())
+            })
+        } else {
+            None
+        };
+
+        let base_system_prompt = self.build_system_prompt(personality_prompt.as_deref());
         let user_query = text.to_string();
 
         // 4. Spawn streaming task (with optional RAG retrieval for General mode)
@@ -1158,7 +1177,22 @@ impl ChatState {
         let storage = services.storage.clone();
         let embedding_provider = services.embedding_provider.clone();
 
+        // Extract NPC ID for per-NPC chat lock (prevents race conditions)
+        let npc_id = if let ChatContext::Npc { ref npc, .. } = self.context {
+            Some(npc.id.clone())
+        } else {
+            None
+        };
+
         tokio::spawn(async move {
+            // Acquire per-NPC lock to serialize messages to the same NPC
+            let _npc_guard = if let Some(ref id) = npc_id {
+                let lock = crate::services::npc::get_npc_lock(id).await;
+                Some(lock.lock_owned().await)
+            } else {
+                None
+            };
+
             // RAG: retrieve context if embeddings available and not NPC mode
             let system_prompt = if !is_npc {
                 if let Some(ref provider) = embedding_provider {
@@ -1670,12 +1704,12 @@ impl ChatState {
         self.messages.iter().map(|m| m.all_lines().len()).sum()
     }
 
-    fn scroll_down(&mut self, n: usize) {
+    pub fn scroll_down(&mut self, n: usize) {
         self.scroll_offset = self.scroll_offset.saturating_add(n);
         self.auto_scroll = false;
     }
 
-    fn scroll_up(&mut self, n: usize) {
+    pub fn scroll_up(&mut self, n: usize) {
         self.scroll_offset = self.scroll_offset.saturating_sub(n);
         self.auto_scroll = false;
     }
@@ -2013,30 +2047,44 @@ async fn try_rag_retrieval(
     tx: &tokio::sync::mpsc::UnboundedSender<AppEvent>,
 ) -> Option<String> {
     use crate::core::storage::rag::{RagConfig, format_context, build_system_prompt as build_rag_prompt};
-    use crate::core::storage::search::hybrid_search;
+    use crate::core::storage::search::{hybrid_search, fulltext_search};
 
-    // 1. Embed the user query
-    let embedding = match embedding_provider.embed(query).await {
-        Ok(emb) => emb,
-        Err(e) => {
-            log::debug!("RAG: embedding failed (proceeding without context): {e}");
-            return None;
-        }
-    };
-
-    // 2. Hybrid search (BM25 + vector)
     let rag_config = RagConfig::default();
-    let results = match hybrid_search(
-        storage.db(),
-        query,
-        embedding,
-        &rag_config.search_config,
-        None,
-    ).await {
-        Ok(r) => r,
+
+    // 1. Attempt to embed the user query
+    let embedding_result = embedding_provider.embed(query).await;
+
+    // 2. Search: hybrid if embedding succeeded, keyword-only fallback otherwise
+    let results = match embedding_result {
+        Ok(embedding) => {
+            // Hybrid search (BM25 + vector)
+            match hybrid_search(
+                storage.db(),
+                query,
+                embedding,
+                &rag_config.search_config,
+                None,
+            ).await {
+                Ok(r) => r,
+                Err(e) => {
+                    log::debug!("RAG: hybrid search failed, trying keyword fallback: {e}");
+                    // Fall back to keyword-only
+                    fulltext_search(storage.db(), query, rag_config.search_config.limit, None)
+                        .await
+                        .unwrap_or_default()
+                }
+            }
+        }
         Err(e) => {
-            log::debug!("RAG: hybrid search failed (proceeding without context): {e}");
-            return None;
+            // Embedding failed — fall back to keyword-only search
+            log::debug!("RAG: embedding failed, using keyword-only search: {e}");
+            match fulltext_search(storage.db(), query, rag_config.search_config.limit, None).await {
+                Ok(r) => r,
+                Err(e2) => {
+                    log::debug!("RAG: keyword search also failed: {e2}");
+                    return None;
+                }
+            }
         }
     };
 
@@ -2160,7 +2208,7 @@ mod tests {
     #[test]
     fn test_build_system_prompt_general() {
         let state = ChatState::new();
-        assert_eq!(state.build_system_prompt(), DEFAULT_SYSTEM_PROMPT);
+        assert_eq!(state.build_system_prompt(None), DEFAULT_SYSTEM_PROMPT);
     }
 
     // ── RAG pane tests ──────────────────────────────────────────────

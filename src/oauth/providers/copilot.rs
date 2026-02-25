@@ -588,6 +588,7 @@ mod tests {
             sku: Some("pro".to_string()),
             telemetry: None,
             tracking_id: None,
+            agent_mode_auto_approval: false,
         };
 
         let token_info = CopilotProvider::create_token_info("gho_github_token", &copilot_response);

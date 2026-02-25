@@ -14,7 +14,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, Paragraph, Sparkline},
     Frame,
 };
 use tokio::sync::mpsc;
@@ -1141,37 +1141,31 @@ impl VoiceViewState {
         let inner = block.inner(area);
         frame.render_widget(block, area);
 
-        let mut lines: Vec<Line<'static>> = Vec::new();
-        lines.push(Line::raw(""));
-        lines.push(section_header("AUDIO LEVEL MONITOR"));
-        lines.push(Line::raw(""));
+        // Split inner into sparkline area + rest
+        let monitor_chunks = Layout::vertical([
+            Constraint::Length(2), // header
+            Constraint::Length(4), // sparkline widget
+            Constraint::Length(1), // dB labels
+            Constraint::Length(1), // spacer
+            Constraint::Min(1),    // status
+        ])
+        .split(inner);
 
-        // Build a sparkline visualization from the buffer
-        let bar_chars = [' ', '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}', '\u{2588}'];
-        let sparkline_width = inner.width.saturating_sub(6) as usize;
-        let buf_len = self.sparkline_buf.len();
-        let start = if buf_len > sparkline_width {
-            buf_len - sparkline_width
-        } else {
-            0
-        };
+        // Header
+        let header_lines = vec![Line::raw(""), section_header("AUDIO LEVEL MONITOR")];
+        frame.render_widget(Paragraph::new(header_lines), monitor_chunks[0]);
 
-        let spark: String = self.sparkline_buf[start..]
-            .iter()
-            .map(|&v| {
-                let idx = (v as usize).min(bar_chars.len() - 1);
-                bar_chars[idx]
-            })
-            .collect();
-
-        lines.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(spark, Style::default().fg(theme::PRIMARY_LIGHT)),
-        ]));
-        lines.push(Line::raw(""));
+        // Sparkline widget (ratatui native)
+        let spark_data: Vec<u64> = self.sparkline_buf.iter().map(|&v| v as u64).collect();
+        let sparkline = Sparkline::default()
+            .data(&spark_data)
+            .max(8)
+            .style(Style::default().fg(theme::PRIMARY_LIGHT));
+        frame.render_widget(sparkline, monitor_chunks[1]);
 
         // dB label row
-        lines.push(Line::from(vec![
+        let sparkline_width = monitor_chunks[1].width as usize;
+        let db_labels = Line::from(vec![
             Span::raw("  "),
             Span::styled(
                 "-60 dB",
@@ -1181,8 +1175,10 @@ impl VoiceViewState {
                 " ".repeat(sparkline_width.saturating_sub(16).max(1)),
             ),
             Span::styled("0 dB", Style::default().fg(theme::TEXT_DIM)),
-        ]));
+        ]);
+        frame.render_widget(Paragraph::new(db_labels), monitor_chunks[2]);
 
+        let mut lines: Vec<Line<'static>> = Vec::new();
         lines.push(Line::raw(""));
         lines.push(section_header("STATUS"));
         lines.push(Line::raw(""));
@@ -1226,7 +1222,7 @@ impl VoiceViewState {
             Style::default().fg(theme::TEXT_DIM),
         )));
 
-        frame.render_widget(Paragraph::new(lines), inner);
+        frame.render_widget(Paragraph::new(lines), monitor_chunks[4]);
     }
 }
 

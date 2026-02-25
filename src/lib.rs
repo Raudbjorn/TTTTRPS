@@ -8,6 +8,7 @@ pub mod core;
 pub mod database;
 pub mod ingestion;
 pub mod oauth;
+pub mod services;
 pub mod tui;
 
 #[cfg(test)]

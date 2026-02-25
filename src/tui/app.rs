@@ -1,11 +1,14 @@
 use std::io;
 use std::time::Duration;
 
-use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
 use futures::StreamExt;
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Alignment, Constraint, Layout, Rect},
+    layout::{Alignment, Constraint, Layout, Position, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
@@ -13,8 +16,8 @@ use ratatui::{
 };
 use tokio::sync::mpsc;
 
-use super::events::{Action, AppEvent, AreaFocus, Focus, Notification, NotificationLevel};
-use super::layout::AppLayout;
+use super::events::{Action, AppEvent, AreaFocus, Focus, Notification, NotificationLevel, SidebarGroup};
+use super::layout::{AppLayout, SidebarVisibility};
 use super::services::Services;
 use super::sidebar::SidebarState;
 use super::theme;
@@ -30,6 +33,7 @@ use super::views::library::LibraryState;
 use super::views::archetypes::ArchetypeViewState;
 use super::views::audit::AuditViewState;
 use super::views::locations::LocationViewState;
+use super::views::notes::NotesViewState;
 use super::views::npcs::NpcViewState;
 use super::views::personality::PersonalityState;
 use super::views::settings::SettingsState;
@@ -68,6 +72,8 @@ pub struct AppState {
     pub audit: AuditViewState,
     /// Location generator view state.
     pub locations: LocationViewState,
+    /// Session notes (journal) view state.
+    pub notes: NotesViewState,
     /// Voice manager view state.
     pub voice: VoiceViewState,
     /// Archetype browser view state.
@@ -76,12 +82,22 @@ pub struct AppState {
     pub notifications: Vec<Notification>,
     /// Monotonic counter for notification IDs.
     notification_counter: u64,
+    /// Cached DB health status (updated periodically).
+    db_healthy: bool,
+    /// Tick counter for periodic health checks.
+    health_tick: u16,
     /// Whether the help modal is open.
     pub show_help: bool,
+    /// Whether the right context pane is toggled open (Ctrl+]).
+    pub right_pane_open: bool,
     /// Dice roller modal state (Some when open).
     pub dice_roller: Option<DiceRollerState>,
     /// Command palette state (Some when open).
     pub command_palette: Option<CommandPaletteState>,
+    /// Whether mouse support is enabled.
+    mouse_enabled: bool,
+    /// Cached layout from last render (for mouse hit-testing).
+    last_layout: Option<(AppLayout, SidebarVisibility)>,
     /// Receiver for backend events.
     event_rx: mpsc::UnboundedReceiver<AppEvent>,
     /// Sender for pushing events from within the app.
@@ -96,6 +112,7 @@ impl AppState {
         event_rx: mpsc::UnboundedReceiver<AppEvent>,
         event_tx: mpsc::UnboundedSender<AppEvent>,
         services: Services,
+        mouse_enabled: bool,
     ) -> Self {
         Self {
             running: true,
@@ -109,6 +126,7 @@ impl AppState {
             generation: GenerationState::new(),
             personality: PersonalityState::new(),
             combat: CombatViewState::new(),
+            notes: NotesViewState::new(),
             npcs: NpcViewState::new(),
             usage: UsageViewState::new(),
             audit: AuditViewState::new(),
@@ -117,9 +135,14 @@ impl AppState {
             archetypes: ArchetypeViewState::new(),
             notifications: Vec::new(),
             notification_counter: 0,
+            db_healthy: true,
+            health_tick: 0,
             show_help: false,
+            right_pane_open: false,
             dice_roller: None,
             command_palette: None,
+            mouse_enabled,
+            last_layout: None,
             event_rx,
             event_tx,
             services,
@@ -201,7 +224,22 @@ impl AppState {
                     return;
                 }
 
-                // Priority 4: Sidebar input (when focused)
+                // Priority 4: Mouse events
+                if let Event::Mouse(ref mouse) = crossterm_event {
+                    tracing::info!(
+                        kind = ?mouse.kind,
+                        col = mouse.column,
+                        row = mouse.row,
+                        mouse_enabled = self.mouse_enabled,
+                        "MOUSE EVENT received"
+                    );
+                    if self.mouse_enabled {
+                        self.handle_mouse(mouse);
+                    }
+                    return;
+                }
+
+                // Priority 5: Sidebar input (when focused)
                 if self.area_focus == AreaFocus::Sidebar {
                     if self.handle_sidebar_input(&crossterm_event) {
                         return;
@@ -243,6 +281,9 @@ impl AppState {
             AppEvent::RagChunksRetrieved(chunks) => {
                 self.chat.set_rag_chunks(chunks);
             }
+            AppEvent::DbHealthUpdate(healthy) => {
+                self.db_healthy = healthy;
+            }
             AppEvent::AudioPlayback(ref event) => {
                 self.services.audio.update_state(event);
                 self.chat.on_audio_event(event);
@@ -255,6 +296,7 @@ impl AppState {
                     .handle_ingestion_event(ingest, &self.services);
             }
             ref oauth_event @ (AppEvent::OAuthFlowResult { .. }
+            | AppEvent::OAuthFlowComplete { .. }
             | AppEvent::DeviceFlowUpdate { .. }) => {
                 self.settings
                     .handle_oauth_event(oauth_event, &self.services);
@@ -293,8 +335,7 @@ impl AppState {
             Focus::Locations => self.locations.handle_input(event, &self.services),
             Focus::Voice => self.voice.handle_input(event, &self.services),
             Focus::Archetypes => self.archetypes.handle_input(event, &self.services),
-            // Stub views
-            Focus::Notes => false,
+            Focus::Notes => self.notes.handle_input(event, &self.services),
         }
     }
 
@@ -311,11 +352,15 @@ impl AppState {
         };
 
         match (*modifiers, *code) {
-            (KeyModifiers::NONE, KeyCode::Char('j')) | (KeyModifiers::NONE, KeyCode::Down) => {
+            (KeyModifiers::NONE, KeyCode::Char('j'))
+            | (KeyModifiers::NONE, KeyCode::Down)
+            | (KeyModifiers::NONE, KeyCode::Tab) => {
                 self.sidebar.select_next();
                 true
             }
-            (KeyModifiers::NONE, KeyCode::Char('k')) | (KeyModifiers::NONE, KeyCode::Up) => {
+            (KeyModifiers::NONE, KeyCode::Char('k'))
+            | (KeyModifiers::NONE, KeyCode::Up)
+            | (KeyModifiers::SHIFT, KeyCode::BackTab) => {
                 self.sidebar.select_prev();
                 true
             }
@@ -375,6 +420,8 @@ impl AppState {
             (KeyModifiers::CONTROL, KeyCode::Char('b')) => Some(Action::ToggleSidebar),
             // Ctrl+D → dice roller
             (KeyModifiers::CONTROL, KeyCode::Char('d')) => Some(Action::OpenDiceRoller),
+            // Ctrl+] → toggle right context pane
+            (KeyModifiers::CONTROL, KeyCode::Char(']')) => Some(Action::ToggleRightPane),
             // Ctrl+C → quit
             (KeyModifiers::CONTROL, KeyCode::Char('c')) => Some(Action::Quit),
             // No modifiers
@@ -424,7 +471,10 @@ impl AppState {
                 self.personality.load(&self.services);
             }
             Action::FocusCombat => self.set_focus(Focus::Combat),
-            Action::FocusNotes => self.set_focus(Focus::Notes),
+            Action::FocusNotes => {
+                self.set_focus(Focus::Notes);
+                self.notes.load(&self.services);
+            }
             Action::FocusNpcs => {
                 self.set_focus(Focus::Npcs);
                 self.npcs.load(&self.services);
@@ -466,6 +516,9 @@ impl AppState {
                     self.area_focus = AreaFocus::Sidebar;
                     self.sidebar.sync_to_focus(self.focus);
                 }
+            }
+            Action::ToggleRightPane => {
+                self.right_pane_open = !self.right_pane_open;
             }
             Action::ShowHelp => self.show_help = true,
             Action::CloseHelp => self.show_help = false,
@@ -550,7 +603,135 @@ impl AppState {
             Focus::Locations => self.locations.load(&self.services),
             Focus::Voice => self.voice.load(&self.services),
             Focus::Archetypes => self.archetypes.load(&self.services),
-            Focus::Combat | Focus::Notes => {}
+            Focus::Notes => self.notes.load(&self.services),
+            Focus::Combat => {}
+        }
+    }
+
+    // ── Mouse handling ────────────────────────────────────────────────
+
+    fn handle_mouse(&mut self, mouse: &MouseEvent) {
+        let Some((ref layout, ref visibility)) = self.last_layout else {
+            tracing::info!("handle_mouse: no last_layout cached");
+            return;
+        };
+        // Clone what we need to avoid borrow conflicts
+        let layout = layout.clone();
+        let visibility = *visibility;
+
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let pos = Position::new(mouse.column, mouse.row);
+                tracing::info!(
+                    col = mouse.column,
+                    row = mouse.row,
+                    sidebar = ?layout.sidebar,
+                    main = ?layout.main,
+                    "mouse left click"
+                );
+
+                // Click on sidebar?
+                if let Some(sidebar_rect) = layout.sidebar {
+                    if sidebar_rect.contains(pos) {
+                        tracing::info!("click is inside sidebar rect");
+                        self.handle_sidebar_click(mouse.row, &sidebar_rect, &visibility);
+                        return;
+                    }
+                }
+
+                // Click on main content area — check for view-specific buttons first
+                if layout.main.contains(pos) {
+                    if self.focus == Focus::Settings
+                        && self.settings.handle_mouse_click(mouse.column, mouse.row, &self.services)
+                    {
+                        return;
+                    }
+                    self.area_focus = AreaFocus::Main;
+                }
+            }
+
+            MouseEventKind::ScrollUp => {
+                if self.area_focus == AreaFocus::Main {
+                    self.dispatch_scroll(-3);
+                }
+            }
+
+            MouseEventKind::ScrollDown => {
+                if self.area_focus == AreaFocus::Main {
+                    self.dispatch_scroll(3);
+                }
+            }
+
+            _ => {} // Ignore drag, move, release, etc.
+        }
+    }
+
+    fn handle_sidebar_click(
+        &mut self,
+        row: u16,
+        sidebar_rect: &Rect,
+        visibility: &SidebarVisibility,
+    ) {
+        let relative_y = row.saturating_sub(sidebar_rect.y) as usize;
+        tracing::info!(
+            row,
+            sidebar_y = sidebar_rect.y,
+            relative_y,
+            ?visibility,
+            "sidebar click"
+        );
+
+        match visibility {
+            SidebarVisibility::Expanded => {
+                let mut y = 0usize;
+                for group in SidebarGroup::ALL {
+                    if y == relative_y {
+                        return; // Clicked on group header — ignore
+                    }
+                    y += 1; // Group header line
+                    for &view in group.views() {
+                        if y == relative_y {
+                            tracing::info!(?view, y, "sidebar matched view");
+                            self.handle_action(view.to_action());
+                            self.area_focus = AreaFocus::Main;
+                            self.sidebar.sync_to_focus(view);
+                            return;
+                        }
+                        y += 1;
+                    }
+                }
+                tracing::info!(relative_y, max_y = y, "sidebar click matched nothing");
+            }
+            SidebarVisibility::Collapsed => {
+                if let Some(&focus) = Focus::ALL.get(relative_y) {
+                    tracing::info!(?focus, "sidebar collapsed matched");
+                    self.handle_action(focus.to_action());
+                    self.area_focus = AreaFocus::Main;
+                    self.sidebar.sync_to_focus(focus);
+                } else {
+                    tracing::info!(relative_y, "sidebar collapsed click out of range");
+                }
+            }
+            SidebarVisibility::Hidden => {}
+        }
+    }
+
+    fn dispatch_scroll(&mut self, delta: i32) {
+        let n = delta.unsigned_abs() as usize;
+        if delta > 0 {
+            match self.focus {
+                Focus::Chat => self.chat.scroll_down(n),
+                Focus::Library => self.library.scroll_down(n),
+                Focus::Settings => self.settings.scroll_down(n),
+                _ => {}
+            }
+        } else {
+            match self.focus {
+                Focus::Chat => self.chat.scroll_up(n),
+                Focus::Library => self.library.scroll_up(n),
+                Focus::Settings => self.settings.scroll_up(n),
+                _ => {}
+            }
         }
     }
 
@@ -582,6 +763,17 @@ impl AppState {
         }
         self.notifications.retain(|n| n.ttl_ticks > 0);
 
+        // Periodic DB health check (~every 30s at 4 ticks/sec)
+        self.health_tick = self.health_tick.wrapping_add(1);
+        if self.health_tick % 120 == 0 {
+            let storage = self.services.storage.clone();
+            let tx = self.services.event_tx.clone();
+            tokio::spawn(async move {
+                let healthy = storage.health_check().await.is_ok();
+                let _ = tx.send(AppEvent::DbHealthUpdate(healthy));
+            });
+        }
+
         // Poll async view data
         self.library.poll();
         self.campaign.poll();
@@ -598,10 +790,14 @@ impl AppState {
 
     // ── Rendering ───────────────────────────────────────────────────────
 
-    fn render(&self, frame: &mut Frame) {
+    fn render(&mut self, frame: &mut Frame) {
         let area = frame.area();
 
-        let (layout, visibility) = AppLayout::compute(area, self.sidebar.user_collapsed);
+        let (layout, visibility) =
+            AppLayout::compute(area, self.sidebar.user_collapsed, self.right_pane_open);
+
+        // Cache layout for mouse hit-testing
+        self.last_layout = Some((layout.clone(), visibility));
 
         // Render sidebar if visible
         if let Some(sidebar_area) = layout.sidebar {
@@ -611,6 +807,11 @@ impl AppState {
 
         // Render main content
         self.render_content(frame, layout.main);
+
+        // Render right context pane
+        if let Some(right_area) = layout.right {
+            self.render_right_pane(frame, right_area);
+        }
 
         // Render status bar
         self.render_status_bar(frame, layout.status);
@@ -646,45 +847,163 @@ impl AppState {
             Focus::Locations => self.locations.render(frame, area),
             Focus::Voice => self.voice.render(frame, area),
             Focus::Archetypes => self.archetypes.render(frame, area),
-            // Remaining stub views
-            other => self.render_stub_view(frame, area, other),
+            Focus::Notes => self.notes.render(frame, area),
         }
     }
 
-    fn render_stub_view(&self, frame: &mut Frame, area: Rect, focus: Focus) {
+    fn render_right_pane(&self, frame: &mut Frame, area: Rect) {
         let block = Block::default()
-            .title(format!(" {} ", focus.label()))
+            .title(" Context ")
             .title_alignment(Alignment::Center)
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme::PRIMARY));
+            .border_style(Style::default().fg(theme::TEXT_DIM));
 
         let inner = block.inner(area);
         frame.render_widget(block, area);
 
-        let lines = vec![
-            Line::raw(""),
-            Line::from(Span::styled(
-                format!("{} {}", focus.icon(), focus.label()),
-                Style::default()
-                    .fg(theme::ACCENT)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            Line::raw(""),
-            Line::from(Span::styled(
-                "Coming soon",
-                Style::default().fg(theme::TEXT_MUTED),
-            )),
-            Line::raw(""),
-            Line::from(Span::styled(
-                "This view is under construction.",
-                Style::default().fg(theme::TEXT_DIM),
-            )),
-        ];
+        let mut lines: Vec<Line> = Vec::new();
 
-        frame.render_widget(
-            Paragraph::new(lines).alignment(Alignment::Center),
-            inner,
-        );
+        // Section: Current view info
+        lines.push(Line::from(Span::styled(
+            format!(" {} {}", self.focus.icon(), self.focus.label()),
+            Style::default()
+                .fg(theme::ACCENT)
+                .add_modifier(Modifier::BOLD),
+        )));
+        lines.push(Line::raw(""));
+
+        // Section: View-specific context
+        match self.focus {
+            Focus::Chat => {
+                lines.push(Line::from(Span::styled(
+                    "RAG Context",
+                    Style::default().fg(theme::PRIMARY).add_modifier(Modifier::BOLD),
+                )));
+                if self.chat.rag_pane_open() {
+                    let chunks = self.chat.rag_chunks();
+                    if chunks.is_empty() {
+                        lines.push(Line::from(Span::styled(
+                            "  No context retrieved",
+                            Style::default().fg(theme::TEXT_DIM),
+                        )));
+                    } else {
+                        for chunk in chunks.iter().take(8) {
+                            lines.push(Line::from(vec![
+                                Span::styled("  ", Style::default()),
+                                Span::styled(
+                                    format!("{:.0}%", chunk.relevance * 100.0),
+                                    Style::default().fg(theme::SUCCESS),
+                                ),
+                                Span::raw(" "),
+                                Span::styled(
+                                    if chunk.source.len() > 20 {
+                                        format!("{}...", &chunk.source[..17])
+                                    } else {
+                                        chunk.source.clone()
+                                    },
+                                    Style::default().fg(theme::TEXT),
+                                ),
+                            ]));
+                        }
+                    }
+                } else {
+                    lines.push(Line::from(Span::styled(
+                        "  Ctrl+R to enable RAG",
+                        Style::default().fg(theme::TEXT_DIM),
+                    )));
+                }
+            }
+            Focus::Campaign => {
+                lines.push(Line::from(Span::styled(
+                    "Campaign",
+                    Style::default().fg(theme::PRIMARY).add_modifier(Modifier::BOLD),
+                )));
+                lines.push(Line::from(Span::styled(
+                    "  Session & plot tracking",
+                    Style::default().fg(theme::TEXT_DIM),
+                )));
+            }
+            _ => {
+                lines.push(Line::from(Span::styled(
+                    "Quick Reference",
+                    Style::default().fg(theme::PRIMARY).add_modifier(Modifier::BOLD),
+                )));
+            }
+        }
+
+        // Section: Keybinding hints for current view
+        lines.push(Line::raw(""));
+        lines.push(Line::from(Span::styled(
+            "Keybindings",
+            Style::default()
+                .fg(theme::PRIMARY)
+                .add_modifier(Modifier::BOLD),
+        )));
+
+        let hints = match self.focus {
+            Focus::Chat => vec![
+                ("Enter", "Send message"),
+                ("i", "Insert mode"),
+                ("Esc", "Normal mode"),
+                ("Ctrl+R", "Toggle RAG"),
+            ],
+            Focus::Library => vec![
+                ("/", "Search"),
+                ("Enter", "Open"),
+                ("i", "Ingest"),
+                ("d", "Delete"),
+            ],
+            Focus::Campaign => vec![
+                ("n", "New campaign"),
+                ("Enter", "Select"),
+                ("Tab", "Switch tab"),
+            ],
+            Focus::Settings => vec![
+                ("a", "Add provider"),
+                ("Enter", "Edit"),
+                ("d", "Delete"),
+            ],
+            Focus::Npcs => vec![
+                ("g", "Generate NPC"),
+                ("Enter", "Details"),
+                ("c", "Conversation"),
+            ],
+            Focus::Voice => vec![
+                ("Tab", "Switch tab"),
+                ("Space", "Play/pause"),
+            ],
+            _ => vec![
+                ("Tab", "Next view"),
+                ("?", "Help"),
+            ],
+        };
+        for (key, desc) in hints {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  {key:>8}"),
+                    Style::default().fg(theme::ACCENT),
+                ),
+                Span::raw("  "),
+                Span::styled(desc, Style::default().fg(theme::TEXT_MUTED)),
+            ]));
+        }
+
+        // Section: LLM status
+        lines.push(Line::raw(""));
+        lines.push(Line::from(Span::styled(
+            "Status",
+            Style::default()
+                .fg(theme::PRIMARY)
+                .add_modifier(Modifier::BOLD),
+        )));
+        let llm_text = if self.chat.is_streaming() {
+            Span::styled("  LLM: streaming...", Style::default().fg(theme::PRIMARY_LIGHT))
+        } else {
+            Span::styled("  LLM: ready", Style::default().fg(theme::SUCCESS))
+        };
+        lines.push(Line::from(llm_text));
+
+        frame.render_widget(Paragraph::new(lines), inner);
     }
 
     fn render_status_bar(&self, frame: &mut Frame, area: Rect) {
@@ -692,6 +1011,28 @@ impl AppState {
             Span::styled("streaming", Style::default().fg(theme::PRIMARY_LIGHT))
         } else {
             Span::styled("ready", Style::default().fg(theme::TEXT_MUTED))
+        };
+
+        let provider_count = self.services.llm.provider_ids().len();
+        let llm_providers = Span::styled(
+            format!("({provider_count})"),
+            if provider_count > 0 {
+                Style::default().fg(theme::SUCCESS)
+            } else {
+                Style::default().fg(theme::WARNING)
+            },
+        );
+
+        let db_indicator = if self.db_healthy {
+            Span::styled("DB:ok", Style::default().fg(theme::SUCCESS))
+        } else {
+            Span::styled("DB:err", Style::default().fg(theme::ERROR))
+        };
+
+        let embed_indicator = if self.services.embedding_provider.is_some() {
+            Span::styled("EMB:ok", Style::default().fg(theme::SUCCESS))
+        } else {
+            Span::styled("EMB:--", Style::default().fg(theme::TEXT_DIM))
         };
 
         let mode_indicator = match self.chat.input_mode() {
@@ -713,9 +1054,13 @@ impl AppState {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw(" │ "),
-            Span::styled("LLM:", theme::key_hint()),
+            db_indicator,
             Span::raw(" "),
+            embed_indicator,
+            Span::raw(" │ "),
+            Span::styled("LLM:", theme::key_hint()),
             llm_status,
+            llm_providers,
             Span::raw(" │ "),
             Span::styled("Tab", theme::key_hint()),
             Span::raw(":nav "),
@@ -725,6 +1070,8 @@ impl AppState {
             Span::raw(":help "),
             Span::styled("Ctrl+P", theme::key_hint()),
             Span::raw(":cmd "),
+            Span::styled("Ctrl+]", theme::key_hint()),
+            Span::raw(":ctx "),
             Span::styled("q", theme::key_hint()),
             Span::raw(":quit"),
         ]);
@@ -776,6 +1123,7 @@ impl AppState {
             ("1-6", "Jump to view by number"),
             ("Ctrl+P", "Open command palette"),
             ("Ctrl+B", "Toggle sidebar collapse/expand"),
+            ("Ctrl+]", "Toggle right context pane"),
             ("Ctrl+D", "Open dice roller"),
             ("Ctrl+C", "Force quit"),
             ("Esc", "Close modal / focus main"),

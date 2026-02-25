@@ -99,7 +99,7 @@ impl Default for TuiConfig {
     fn default() -> Self {
         Self {
             tick_rate_ms: 50,
-            mouse_enabled: false,
+            mouse_enabled: true,
             theme: "default".to_string(),
         }
     }
@@ -182,7 +182,7 @@ mod tests {
     fn test_default_config() {
         let config = AppConfig::default();
         assert_eq!(config.tui.tick_rate_ms, 50);
-        assert!(!config.tui.mouse_enabled);
+        assert!(config.tui.mouse_enabled);
         assert_eq!(config.tui.theme, "default");
         assert!(config.data.data_dir.is_none());
     }
