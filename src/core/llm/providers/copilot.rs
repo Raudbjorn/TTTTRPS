@@ -41,7 +41,7 @@ use crate::oauth::copilot::{
     StreamChunk, Content as CopilotContent, ContentPart as CopilotContentPart,
     ImageUrl as CopilotImageUrl, EmbeddingResponse,
 };
-use crate::oauth::copilot::storage::{GateStorageAdapter, MemoryTokenStorage};
+use crate::oauth::copilot::storage::{TokenStorageAdapter, MemoryTokenStorage};
 use crate::oauth::storage::FileTokenStorage;
 #[cfg(feature = "keyring")]
 use crate::oauth::storage::KeyringTokenStorage;
@@ -185,7 +185,7 @@ trait CopilotClientTrait: Send + Sync {
 
 /// Wrapper for CopilotClient with FileTokenStorage
 struct FileStorageClient {
-    client: CopilotClient<GateStorageAdapter<FileTokenStorage>>,
+    client: CopilotClient<TokenStorageAdapter<FileTokenStorage>>,
 }
 
 #[async_trait]
@@ -272,7 +272,7 @@ impl CopilotClientTrait for FileStorageClient {
 /// Wrapper for CopilotClient with KeyringTokenStorage
 #[cfg(feature = "keyring")]
 struct KeyringStorageClient {
-    client: CopilotClient<GateStorageAdapter<KeyringTokenStorage>>,
+    client: CopilotClient<TokenStorageAdapter<KeyringTokenStorage>>,
 }
 
 #[cfg(feature = "keyring")]
@@ -499,7 +499,7 @@ impl CopilotLLMProvider {
                 let storage = FileTokenStorage::app_data_path().map_err(|e| {
                     LLMError::NotConfigured(format!("Failed to create file storage: {}", e))
                 })?;
-                let adapter = GateStorageAdapter::new(storage);
+                let adapter = TokenStorageAdapter::new(storage);
                 let copilot_client = CopilotClient::builder()
                     .with_storage(adapter)
                     .build()
@@ -512,7 +512,7 @@ impl CopilotLLMProvider {
             #[cfg(feature = "keyring")]
             CopilotStorageBackend::Keyring => {
                 let storage = KeyringTokenStorage::new();
-                let adapter = GateStorageAdapter::new(storage);
+                let adapter = TokenStorageAdapter::new(storage);
                 let copilot_client = CopilotClient::builder()
                     .with_storage(adapter)
                     .build()
@@ -539,7 +539,7 @@ impl CopilotLLMProvider {
                 {
                     if KeyringTokenStorage::is_available() {
                         let storage = KeyringTokenStorage::new();
-                        let adapter = GateStorageAdapter::new(storage);
+                        let adapter = TokenStorageAdapter::new(storage);
                         let copilot_client = CopilotClient::builder()
                             .with_storage(adapter)
                             .build()
@@ -552,7 +552,7 @@ impl CopilotLLMProvider {
                         let storage = FileTokenStorage::app_data_path().map_err(|e| {
                             LLMError::NotConfigured(format!("Failed to create file storage: {}", e))
                         })?;
-                        let adapter = GateStorageAdapter::new(storage);
+                        let adapter = TokenStorageAdapter::new(storage);
                         let copilot_client = CopilotClient::builder()
                             .with_storage(adapter)
                             .build()
@@ -568,7 +568,7 @@ impl CopilotLLMProvider {
                     let storage = FileTokenStorage::app_data_path().map_err(|e| {
                         LLMError::NotConfigured(format!("Failed to create file storage: {}", e))
                     })?;
-                    let adapter = GateStorageAdapter::new(storage);
+                    let adapter = TokenStorageAdapter::new(storage);
                     let copilot_client = CopilotClient::builder()
                         .with_storage(adapter)
                         .build()

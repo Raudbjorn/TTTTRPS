@@ -156,7 +156,7 @@ impl<S: CopilotTokenStorage> CopilotClient<S> {
 
         headers.insert(
             "editor-version",
-            HeaderValue::from_str(&format!("vscode/{}", self.config().vs_code_version))
+            HeaderValue::from_str(&self.config().vs_code_version)
                 .map_err(|e| Error::Config(format!("Invalid editor version: {e}")))?,
         );
 

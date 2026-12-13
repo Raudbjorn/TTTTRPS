@@ -167,17 +167,14 @@ pub fn init() -> WorkerGuard {
         .with_filter(env_filter);
 
     // 6. Initialize Registry
+    // Note: tracing-subscriber's default "tracing-log" feature automatically
+    // sets up LogTracer when .init() is called — no manual LogTracer::init() needed.
     tracing_subscriber::registry()
         .with(file_layer)
         .with(stdout_layer)
         .init();
 
-    // 7. Redirect standard `log` macros to `tracing`
-    if let Err(e) = tracing_log::LogTracer::init() {
-        eprintln!("Failed to initialize LogTracer: {}", e);
-    }
-
-    // 8. Configure miette for beautiful error reporting
+    // 7. Configure miette for beautiful error reporting
     init_miette();
 
     // 9. Compress old logs in background (AFTER logging is initialized so log macros work)
@@ -225,14 +222,12 @@ pub fn init_tui() -> WorkerGuard {
         .with_target(true)
         .with_filter(env_filter);
 
-    // No stdout layer — TUI owns the terminal
+    // No stdout layer — TUI owns the terminal.
+    // Note: tracing-subscriber's default "tracing-log" feature automatically
+    // sets up LogTracer when .init() is called — no manual LogTracer::init() needed.
     tracing_subscriber::registry()
         .with(file_layer)
         .init();
-
-    if let Err(e) = tracing_log::LogTracer::init() {
-        eprintln!("Failed to initialize LogTracer: {}", e);
-    }
 
     init_miette();
 

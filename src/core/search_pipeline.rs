@@ -27,7 +27,6 @@ use crate::core::wilysearch::engine::Engine;
 use crate::core::wilysearch::traits::{Documents, Indexes, Search, SettingsApi};
 use crate::core::wilysearch::types::{AddDocumentsQuery, CreateIndexRequest, SearchRequest, Settings as WilySettings};
 use crate::core::wilysearch::error::Error as WilySearchError;
-use std::collections::BTreeSet;
 use std::path::Path;
 
 // Re-export types that external code may need (preserving backward compatibility)

@@ -30,24 +30,27 @@ fn install_panic_hook() {
 
 #[tokio::main]
 async fn main() {
-    // Install panic hook BEFORE entering raw mode
-    install_panic_hook();
-
-    // Load configuration
-    let config = AppConfig::load();
-
-    // Initialize TUI-safe logging (file only, no stdout)
+    // 1. Logging FIRST — captures everything from this point on.
+    //    File-only (no stdout) so it's safe before and during raw mode.
     let _log_guard = ttttrps::core::logging::init_tui();
     log::info!("TTTTRPS v{} starting", ttttrps::VERSION);
 
-    // Create event channel
+    // 2. Panic hook — restores terminal if we panic after entering raw mode.
+    //    Safe to install after logging: restore_terminal() is a no-op when not in raw mode,
+    //    and any panic during logging init would crash before we reach raw mode anyway.
+    install_panic_hook();
+
+    // 3. Load configuration
+    let config = AppConfig::load();
+    log::info!("Config loaded (mouse={}, tick={}ms)", config.tui.mouse_enabled, config.tui.tick_rate_ms);
+
+    // 4. Create event channel
     let (event_tx, event_rx) = mpsc::unbounded_channel();
 
-    // Initialize backend services
+    // 5. Initialize backend services
     let services = match Services::init(&config, event_tx.clone()).await {
         Ok(s) => s,
         Err(e) => {
-            // Don't enter raw mode if services fail
             log::error!("Failed to initialize services: {e}");
             eprintln!("Fatal: failed to initialize services: {e}");
             std::process::exit(1);
@@ -55,37 +58,41 @@ async fn main() {
     };
     log::info!("All services initialized");
 
-    // Setup terminal
+    // 6. Setup terminal
     if let Err(e) = enable_raw_mode() {
+        log::error!("Failed to enable raw mode: {e}");
         eprintln!("Failed to enable raw mode: {e}");
         std::process::exit(1);
     }
     let mut stdout = io::stdout();
     if let Err(e) = execute!(stdout, EnterAlternateScreen) {
         restore_terminal();
+        log::error!("Failed to enter alternate screen: {e}");
         eprintln!("Failed to enter alternate screen: {e}");
         std::process::exit(1);
     }
     if config.tui.mouse_enabled {
         execute!(stdout, EnableMouseCapture).ok();
+        log::info!("Mouse capture enabled");
     }
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = match Terminal::new(backend) {
         Ok(t) => t,
         Err(e) => {
             restore_terminal();
+            log::error!("Failed to create terminal: {e}");
             eprintln!("Failed to create terminal: {e}");
             std::process::exit(1);
         }
     };
 
-    // Create app state and run the event loop
+    // 7. Run the event loop
     let mut app = AppState::new(event_rx, event_tx, services, config.tui.mouse_enabled);
     let tick_rate = Duration::from_millis(config.tui.tick_rate_ms);
 
     let result = app.run(&mut terminal, tick_rate).await;
 
-    // Restore terminal
+    // 8. Restore terminal
     restore_terminal();
     terminal.show_cursor().ok();
 

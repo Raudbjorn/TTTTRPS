@@ -53,7 +53,6 @@ use crate::core::wilysearch::engine::Engine;
 use crate::core::wilysearch::traits::{Search, Documents};
 use crate::core::wilysearch::types::{SearchRequest, AddDocumentsQuery};
 use crate::core::archetype::{ArchetypeIndexManager, INDEX_ARCHETYPES};
-use crate::core::wilysearch::error::Error as WilySearchError;
 
 use super::error::{ArchetypeError, Result};
 

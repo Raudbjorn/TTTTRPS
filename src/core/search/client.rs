@@ -4,7 +4,7 @@
 
 use crate::core::wilysearch::engine::Engine;
 use crate::core::wilysearch::traits::{Documents, Indexes, SettingsApi, Search, System};
-use crate::core::wilysearch::types::{AddDocumentsQuery, DocumentQuery, SearchRequest, Settings};
+use crate::core::wilysearch::types::{AddDocumentsQuery, SearchRequest};
 use crate::core::wilysearch::error::Error as WilySearchError;
 use std::sync::Arc;
 use std::collections::HashMap;
@@ -66,9 +66,9 @@ impl SearchClient {
     /// Create or get an index
     pub async fn ensure_index(&self, name: &str, primary_key: Option<&str>) -> Result<()> {
         match self.meili.get_index(name) {
-            Ok(idx) => {
+            Ok(_idx) => {
                 if let Some(pk) = primary_key {
-                    let mut settings = self.meili.get_settings(name).map_err(|e| SearchError::MeilisearchError(e.to_string()))?;
+                    let _settings = self.meili.get_settings(name).map_err(|e| SearchError::MeilisearchError(e.to_string()))?;
                     // wait the embedded index engine does not allow changing primary_key on settings easily?
                     // Primary key is typically set on document addition or index creation in milli.
                     // If it exists, let's assume it's fine for now, or just update the index object wrapper itself.
@@ -561,7 +561,7 @@ impl SearchClient {
     // Library Document Operations (delegated to LibraryRepositoryImpl)
     // ========================================================================
 
-    pub fn library_repo(&self) -> LibraryRepositoryImpl {
+    pub fn library_repo(&self) -> LibraryRepositoryImpl<'_> {
         LibraryRepositoryImpl::new(&self.meili, "")
     }
 

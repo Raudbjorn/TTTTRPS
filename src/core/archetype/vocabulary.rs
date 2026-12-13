@@ -47,7 +47,6 @@
 //! ```
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
 use crate::core::wilysearch::core::{Meilisearch, SearchQuery};
 use std::sync::Arc;

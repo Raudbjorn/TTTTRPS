@@ -143,7 +143,7 @@ pub use models::{
 };
 
 // Storage
-pub use storage::{CopilotTokenStorage, GateStorageAdapter, MemoryTokenStorage, COPILOT_PROVIDER_ID};
+pub use storage::{CopilotTokenStorage, TokenStorageAdapter, MemoryTokenStorage, COPILOT_PROVIDER_ID};
 
 // API
 pub use api::{ChatRequestBuilder, EmbeddingsRequestBuilder, QuotaInfo, UsageResponse};

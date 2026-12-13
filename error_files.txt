@@ -1,0 +1,14 @@
+      2 src/core/archetype/error.rs
+      4 src/core/archetype/meilisearch.rs
+      5 src/core/archetype/registry.rs
+      4 src/core/archetype/vocabulary.rs
+     13 src/core/campaign/meilisearch_client.rs
+      1 src/core/campaign/meilisearch_indexes.rs
+     14 src/core/meilisearch_pipeline.rs
+      5 src/core/npc_gen/indexes.rs
+      2 src/core/npc_gen/mod.rs
+     26 src/core/personality/meilisearch.rs
+     21 src/core/search/client.rs
+      6 src/core/search/error.rs
+     11 src/core/search/library.rs
+      2 src/core/wilysearch/core/mod.rs

@@ -5,12 +5,11 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::core::wilysearch::engine::Engine;
-use crate::core::wilysearch::traits::{Documents, Indexes, Search, Tasks, System};
-use crate::core::wilysearch::types::{AddDocumentsQuery, DocumentQuery, Index, SearchRequest, TaskInfo};
+use crate::core::wilysearch::traits::{Documents, Indexes, Search, System};
+use crate::core::wilysearch::types::{AddDocumentsQuery, DocumentQuery, SearchRequest};
 
 use super::config::{
     all_indexes, INDEX_CHAT, INDEX_FICTION, INDEX_LIBRARY_METADATA, INDEX_RULES,
-    TASK_TIMEOUT_SHORT_SECS,
 };
 use super::error::{Result, SearchError};
 use super::models::{LibraryDocumentMetadata, SearchDocument};

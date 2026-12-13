@@ -1,0 +1,107 @@
+# Comprehensive TUI Overhaul Plan
+
+This plan details the strategy for overhauling the TTTTRPS TUI to use the full capabilities of the `ratatui` framework, expose all backend functionality, and implement a beautiful, original Teal & Coral aesthetic.
+
+## 1. Aesthetic & Theme: Deep Teal & Coral
+
+We will introduce a centralized theme module (`src/tui/theme.rs`) to provide a cohesive, premium look using RGB colors.
+
+*   **Primary (Teal)**: Used for active tabs, focused borders, and primary information. Variations of `#008080`, `#009688` (Light Teal), and `#004D40` (Dark Teal Background).
+*   **Secondary/Accent (Coral)**: Used for highlights, warnings, key action items, and selected list items. Variations of `#FF7F50`, `#FF8A65` (Soft Coral).
+*   **Backgrounds**: Charcoal and Very Dark Teal for deep contrast (e.g., `#0A1919`, `#122626`).
+*   **Text**: Off-white for readability, with muted grays for inactive/secondary text.
+
+## 2. Advanced Layout & Architecture
+
+The current flat-tab system will be replaced by a modern, multi-pane layout maximizing screen real estate and context.
+
+*   **Global Sidebar (Navigation)**: A collapsible left sidebar for high-level module navigation (Library, Campaign, World Building, System/Settings), replacing the top tab bar.
+*   **Main Content Area**: The central working area, utilizing complex nested layouts (e.g., a List pane next to a Detail pane).
+*   **Context/Details Sidebar (Right Pane)**: An optional right-side pane for context. For example, during chat, it displays active NPC stats or the current location's image/description.
+*   **Global Status & Command Bar**: A bottom bar showing application health (database status, LLM connection), token usage/budget, and a persistent entry point for the Command Palette (`Ctrl+P`).
+
+## 3. Utilizing Ratatui Capabilities
+
+The overhaul will leverage advanced Ratatui features to make the application feel like a native desktop app:
+
+*   **Rich Tables**: For the Library and Audit logs. Includes stateful scrolling, row highlighting (Coral), and sortable headers.
+*   **Stateful Lists & Trees**: For navigating Campaign milestones, Archetype hierarchies, or hierarchical document folders in the Library.
+*   **Data Visualization**:
+    *   `BarChart` or `Gauge` widgets to visualize LLM Token Budgets and Usage.
+    *   `Sparkline` for real-time audio playback levels or ingestion processing speed.
+*   **Popups & Modals**: Complex form generation using the `tui-input` crate combined with floating, centered `Clear` and `Block` layers for structured data entry (e.g., creating a new LLM provider or character).
+*   **Dynamic Borders & Styling**: Contextual border styles (Double, Rounded, Thick) that respond to focus state (Teal for focused, Gray for unfocused).
+
+## 4. Comprehensive Functionality Exposure
+
+Every backend service and `core` module will be mapped to a TUI interface. There will be no "hidden" codepaths.
+
+### Campaign & Active Session (The Hub)
+*   Split-pane interface: Chat history (Main), Input Box (Bottom), Context Viewer (Right).
+*   Integration with the `Dice` engine for inline rolls and audio playback (`rodio`) controls.
+
+### World Building & Archetypes (`core/archetype`, `core/campaign/generation`)
+*   A dedicated view for managing the `Registry` and `Vocabulary`.
+*   Form-wizards for generating NPCs, Locations, and Items, feeding directly into the LLM Generation Pipeline.
+
+### Library & Ingestion (`core/ingestion`, `core/campaign/grounding`)
+*   Data table for indexed documents (Meilisearch + SurrealDB).
+*   A visual pipeline view showing the progress of document ingestion (chunking, OCR, embeddings) using progress bars and styled blocks.
+
+### System, Audit & Settings (`core/budget`, `core/audit`, [oauth](file:///home/svnbjrn/dev/TTTTRPS/src/tui/services.rs#171-185))
+*   A dashboard view showing Database Health, LLM Provider latencies, and Token Budget usage via charts.
+*   OAuth flow initiation and Device Code polling UI with clear visual feedback.
+
+## 5. Detailed Component & State Planning
+
+To achieve the new layout, we need to decompose the monolith [app.rs](file:///home/svnbjrn/dev/TTTTRPS/src/tui/app.rs) rendering into proper modular `Widget` implementations and define a global `ratatui` UI state.
+
+### File Structure Changes
+
+#### `src/tui/theme.rs` **[NEW]**
+Defines static colors and styled Block/Border templates to eliminate hardcoded colors across the views.
+*   `pub const TEAL_PRIMARY: Color = Color::Rgb(0, 150, 136);`
+*   `pub const CORAL_ACCENT: Color = Color::Rgb(255, 127, 80);`
+*   `pub fn default_block(title: &str) -> Block<'static>`
+
+#### `src/tui/layout.rs` **[NEW]**
+A dedicated module for calculating the global root layout constraints (Sidebar vs Main vs Context pane) to keep [app.rs](file:///home/svnbjrn/dev/TTTTRPS/src/tui/app.rs) clean. Returns a `struct AppLayout { pub sidebar: Rect, pub main: Rect, pub right: Rect, pub status: Rect, pub notifications: Rect }`.
+
+#### `src/tui/widgets/` **[MODIFY]**
+We must upgrade custom widgets to implement `ratatui::widgets::StatefulWidget` or `ratatui::widgets::Widget`.
+*   `markdown.rs`: Ensure text wrapping respects the boundaries of the new split panes (currently it relies on the terminal width).
+*   `input_buffer.rs`: Integrate with `ratatui-textarea` or `tui-input` for robust multiline editing and form support.
+
+#### `src/tui/app.rs` **[MODIFY]**
+*   **State**: Move `focus` out of `app.rs` and into a unified hierarchical router state (e.g., `enum Route { Campaign(CampaignRoute), System(SystemRoute) }`).
+*   **Render**: Replace the flat vertical `Layout::vertical` with the complex `Layout` defined in `layout.rs`. Use the `theme.rs` functions for the notification and status bars.
+
+### View-Specific Upgrades
+*   **Settings (`views/settings.rs`)**: Replace manual cursor tracking (`scroll_offset`) with ratatui's native `TableState` or `ListState` to enable smooth scrolling through the LLM Provider lists.
+*   **Library (`views/library.rs`)**: Implement a `TreeState` (via `tui-tree-widget`) to represent the semantic clusters and file hierarchies properly.
+*   **Generation & Archetypes (`views/generation.rs`, `views/archetypes.rs` [NEW])**: Replace static prompts with stateful form wizards using multiple `InputBuffer` instances.
+
+## 6. Actionable Implementation Tasks
+
+When execution begins, follow exactly this order to ensure a safe, bisectable migration:
+
+1.  **Create Foundation (`theme.rs`, `layout.rs`)**: Define the Teal/Coral color palette, basic block styles, and the split-screen root `Layout` logic.
+2.  **Refactor `app.rs`**: Inject the new layout, applying the theme to the status bar and notifications. Temporarily render the existing monolithic views into the `main` Rect.
+3.  **Upgrade Widgets (`src/tui/widgets/`)**: Adopt `StatefulWidget` patterns for the input buffer and lists to prepare for complex form entry.
+4.  **Rewrite Settings View**: Migrate the LLM provider lists and OAuth forms to use `TableState` and standard theming.
+5.  **Rewrite Library View**: Implement the visual parsing pipeline (progress bars) and the hierarchical document tree viewer.
+6.  **Build The Hub (Chat/Campaign)**: Split the chat view to utilize the `main` (messages) and `right` (NPC/Location context) layout Rects seamlessly.
+7.  **Expose Missing Areas**: Create brand new views for Budget tracking and Archetype definitions.
+
+## Verification Plan
+
+Because this is a TUI application, verification requires hybrid testing:
+
+### Automated Tests
+*   **Action/Event Tests**: Unit test the action mapping and command palette routing to ensure all new views can be focused via keybindings or commands.
+*   **State Tests**: Verify that the new layout engine correctly stores scroll positions and focus states for complex nested panes.
+
+### Manual Verification
+*   **Visual Inspection**: Run the `ttttrps` executable and visually confirm the Teal/Coral theme is applied globally and consistently.
+*   **Responsiveness**: Resize the terminal to ensure flex layouts (panes collapsing/expanding) behave smoothly without panicking.
+*   **Completeness Checklist**: Navigate to every planned section (Audits, Budgets, Archetype Editor) to ensure all core features are accessible from the TUI.

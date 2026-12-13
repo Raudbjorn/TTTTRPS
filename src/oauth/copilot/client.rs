@@ -353,8 +353,11 @@ impl<S: CopilotTokenStorage> CopilotClient<S> {
         Ok(response.bytes_stream())
     }
 
-    /// Ensures a valid Copilot token is available.
-    async fn ensure_valid_token(&self) -> Result<TokenInfo> {
+    /// Ensures a valid Copilot token is available, refreshing if needed.
+    ///
+    /// Call this directly instead of making a dummy API call (e.g. `models()`)
+    /// just to trigger an internal token refresh.
+    pub async fn ensure_valid_token(&self) -> Result<TokenInfo> {
         let mut token = self
             .storage
             .load()
@@ -411,7 +414,7 @@ impl<S: CopilotTokenStorage> CopilotClient<S> {
 
         headers.insert(
             "editor-version",
-            HeaderValue::from_str(&format!("vscode/{}", self.config.vs_code_version))
+            HeaderValue::from_str(&self.config.vs_code_version)
                 .map_err(|e| Error::Config(format!("Invalid editor version: {e}")))?,
         );
 

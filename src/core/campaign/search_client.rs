@@ -168,7 +168,7 @@ impl MeilisearchCampaignClient {
         settings: WilySettings,
     ) -> Result<()> {
         match self.meili.get_index(name) {
-            Ok(idx) => {
+            Ok(_idx) => {
                 // Index exists, update settings
                 self.meili.update_settings(name, &settings)
                     .map_err(|e| MeilisearchCampaignError::OperationError(e.to_string()))?;
@@ -316,7 +316,7 @@ impl MeilisearchCampaignClient {
             filter: filter.to_string(),
         };
 
-        let deleted = self.meili.delete_documents_by_filter(index_name, &req)
+        let _deleted = self.meili.delete_documents_by_filter(index_name, &req)
             .map_err(|e| MeilisearchCampaignError::OperationError(e.to_string()))?;
 
         // Because delete_documents_by_filter uses sync wilysearch queue which returns a task ID usually,

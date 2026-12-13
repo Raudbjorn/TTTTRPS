@@ -23,12 +23,11 @@
 //! index_manager.ensure_indexes()?;
 //! ```
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::core::wilysearch::engine::Engine;
-use crate::core::wilysearch::traits::{Documents, Indexes, SettingsApi, Search, System};
-use crate::core::wilysearch::types::{AddDocumentsQuery, SearchRequest, Settings};
+use crate::core::wilysearch::traits::{Indexes, SettingsApi, System};
+use crate::core::wilysearch::types::Settings;
 use crate::core::wilysearch::error::Error as WilySearchError;
 
 use super::error::{ArchetypeError, Result};
@@ -160,7 +159,7 @@ impl ArchetypeIndexManager {
     /// Ensure a single index exists with the specified settings.
     fn ensure_index(&self, uid: &str, settings: Settings) -> Result<()> {
         match self.meili.get_index(uid) {
-            Ok(idx) => {
+            Ok(_idx) => {
                 log::debug!("Index '{}' exists, reapplying settings", uid);
                 self.meili.update_settings(uid, &settings)
                     .map_err(|e| meili_err("Settings", uid, e))?;

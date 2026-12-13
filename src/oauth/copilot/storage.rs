@@ -1,13 +1,13 @@
 //! Storage adapter for Copilot tokens.
 //!
-//! This module adapts the shared gate storage infrastructure for
+//! This module adapts the shared token storage infrastructure for
 //! storing Copilot authentication tokens (GitHub OAuth and Copilot API tokens).
 
 use async_trait::async_trait;
 
 use crate::oauth::copilot::error::{Error, Result};
 use crate::oauth::copilot::models::TokenInfo;
-use crate::oauth::storage::TokenStorage as GateStorage;
+use crate::oauth::storage::TokenStorage;
 
 /// Provider identifier for Copilot/GitHub tokens.
 pub const COPILOT_PROVIDER_ID: &str = "copilot";
@@ -29,19 +29,19 @@ pub trait CopilotTokenStorage: Send + Sync + std::fmt::Debug + 'static {
 }
 
 // =============================================================================
-// Gate Storage Adapter
+// Token Storage Adapter
 // =============================================================================
 
-/// Adapter that wraps a gate TokenStorage to implement CopilotTokenStorage.
+/// Adapter that wraps a shared TokenStorage to implement CopilotTokenStorage.
 ///
 /// This allows the Copilot client to use the shared storage infrastructure
 /// while maintaining its own token format.
 #[derive(Debug)]
-pub struct GateStorageAdapter<S: GateStorage> {
+pub struct TokenStorageAdapter<S: TokenStorage> {
     storage: S,
 }
 
-impl<S: GateStorage> GateStorageAdapter<S> {
+impl<S: TokenStorage> TokenStorageAdapter<S> {
     /// Creates a new adapter wrapping the given storage.
     pub fn new(storage: S) -> Self {
         Self { storage }
@@ -49,23 +49,23 @@ impl<S: GateStorage> GateStorageAdapter<S> {
 }
 
 #[async_trait]
-impl<S: GateStorage + std::fmt::Debug + 'static> CopilotTokenStorage for GateStorageAdapter<S> {
+impl<S: TokenStorage + std::fmt::Debug + 'static> CopilotTokenStorage for TokenStorageAdapter<S> {
     async fn load(&self) -> Result<Option<TokenInfo>> {
         match self.storage.load(COPILOT_PROVIDER_ID).await {
-            Ok(Some(gate_token)) => {
-                // Convert from gate TokenInfo to copilot TokenInfo
-                // Gate stores: access_token = github_token, refresh_token = copilot_token
-                // Gate expires_at is i64 (unix timestamp)
+            Ok(Some(shared_token)) => {
+                // Convert from shared TokenInfo to copilot TokenInfo
+                // Shared stores: access_token = github_token, refresh_token = copilot_token
+                // expires_at is i64 (unix timestamp)
                 let copilot_token = TokenInfo {
                     token_type: "github".to_string(),
-                    github_token: gate_token.access_token,
-                    copilot_token: if gate_token.refresh_token.is_empty() {
+                    github_token: shared_token.access_token,
+                    copilot_token: if shared_token.refresh_token.is_empty() {
                         None
                     } else {
-                        Some(gate_token.refresh_token)
+                        Some(shared_token.refresh_token)
                     },
-                    copilot_expires_at: if gate_token.expires_at > 0 {
-                        Some(gate_token.expires_at)
+                    copilot_expires_at: if shared_token.expires_at > 0 {
+                        Some(shared_token.expires_at)
                     } else {
                         None
                     },
@@ -78,9 +78,8 @@ impl<S: GateStorage + std::fmt::Debug + 'static> CopilotTokenStorage for GateSto
     }
 
     async fn save(&self, token: &TokenInfo) -> Result<()> {
-        // Convert from copilot TokenInfo to gate TokenInfo
-        // Gate expects: access_token, refresh_token (both String), expires_at (i64)
-        let gate_token = crate::oauth::token::TokenInfo {
+        // Convert from copilot TokenInfo to shared TokenInfo
+        let shared_token = crate::oauth::token::TokenInfo {
             token_type: "Bearer".to_string(),
             access_token: token.github_token.clone(),
             refresh_token: token.copilot_token.clone().unwrap_or_default(),
@@ -89,7 +88,7 @@ impl<S: GateStorage + std::fmt::Debug + 'static> CopilotTokenStorage for GateSto
         };
 
         self.storage
-            .save(COPILOT_PROVIDER_ID, &gate_token)
+            .save(COPILOT_PROVIDER_ID, &shared_token)
             .await
             .map_err(|e| Error::Storage(e.to_string()))
     }
@@ -160,30 +159,30 @@ impl CopilotTokenStorage for MemoryTokenStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::oauth::storage::FileTokenStorage as GateFileStorage;
+    use crate::oauth::storage::FileTokenStorage;
     use tempfile::tempdir;
 
     // -------------------------------------------------------------------------
-    // GateStorageAdapter round-trip tests
+    // TokenStorageAdapter round-trip tests
     //
     // These tests verify the complete save → file write → file read → load
-    // conversion path through GateStorageAdapter backed by FileTokenStorage.
+    // conversion path through TokenStorageAdapter backed by FileTokenStorage.
     // A serde rename_all mismatch (the historical source of this regression)
     // would cause the `from_value` call inside FileTokenStorage::get_token to
     // fail, making is_authenticated() silently return false right after a
     // successful complete_auth().
     // -------------------------------------------------------------------------
 
-    /// Constructs a file-backed GateStorageAdapter in a temp directory.
-    fn file_backed_adapter() -> (GateStorageAdapter<GateFileStorage>, tempfile::TempDir) {
+    /// Constructs a file-backed TokenStorageAdapter in a temp directory.
+    fn file_backed_adapter() -> (TokenStorageAdapter<FileTokenStorage>, tempfile::TempDir) {
         let dir = tempdir().unwrap();
         let path = dir.path().join("oauth-tokens.json");
-        let file_storage = GateFileStorage::new(&path).unwrap();
-        (GateStorageAdapter::new(file_storage), dir)
+        let file_storage = FileTokenStorage::new(&path).unwrap();
+        (TokenStorageAdapter::new(file_storage), dir)
     }
 
     #[tokio::test]
-    async fn test_gate_adapter_round_trip_with_file_storage() {
+    async fn test_token_adapter_round_trip_with_file_storage() {
         let (adapter, dir) = file_backed_adapter();
         let token_path = dir.path().join("oauth-tokens.json");
 
@@ -212,7 +211,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_gate_adapter_github_token_only_round_trip() {
+    async fn test_token_adapter_github_token_only_round_trip() {
         let (adapter, _dir) = file_backed_adapter();
 
         // Save a token with only the GitHub token (copilot token not yet obtained)
@@ -228,7 +227,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_gate_adapter_remove() {
+    async fn test_token_adapter_remove() {
         let (adapter, _dir) = file_backed_adapter();
 
         let token = TokenInfo::new("gho_to_remove");

@@ -15,7 +15,6 @@ use crate::core::wilysearch::traits::{Documents, Indexes, Search, SettingsApi, S
 use crate::core::wilysearch::types::{AddDocumentsQuery, CreateIndexRequest, DocumentQuery, SearchRequest, Settings};
 use crate::core::wilysearch::error::Error as WilySearchError;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 // ============================================================================

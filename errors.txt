@@ -1,0 +1,142 @@
+    Blocking waiting for file lock on build directory
+    Checking ttttrps v0.1.0 (/home/svnbjrn/dev/TTTTRPS)
+src/core/archetype/meilisearch.rs:29:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/client.rs:5:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/client.rs:6:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/client.rs:7:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/client.rs:8:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/meilisearch_pipeline.rs:26:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/campaign/meilisearch_indexes.rs:10:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/campaign/meilisearch_client.rs:8:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/personality/meilisearch.rs:13:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/archetype/registry.rs:53:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/archetype/vocabulary.rs:52:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/archetype/registry.rs:52:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/library.rs:7:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/npc_gen/indexes.rs:13:5: error[E0432]: unresolved import `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/archetype/registry.rs:742:26: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/archetype/vocabulary.rs:782:26: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/wilysearch/core/mod.rs:55:5: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `time`: use of unresolved module or unlinked crate `time`
+src/core/wilysearch/core/mod.rs:56:18: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `time`: use of unresolved module or unlinked crate `time`
+src/core/campaign/meilisearch_client.rs:187:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/campaign/meilisearch_client.rs:263:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/campaign/meilisearch_client.rs:409:13: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/campaign/meilisearch_client.rs:410:13: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/personality/meilisearch.rs:661:21: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/archetype/error.rs:202:11: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/archetype/error.rs:203:16: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/archetype/meilisearch.rs:195:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/archetype/meilisearch.rs:216:21: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/client.rs:122:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/client.rs:123:38: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/error.rs:35:11: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/error.rs:36:16: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/error.rs:44:13: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/error.rs:45:13: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/library.rs:47:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/library.rs:53:28: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/library.rs:118:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/library.rs:119:36: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/library.rs:154:17: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/search/library.rs:155:38: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_sdk`: use of unresolved module or unlinked crate `meilisearch_sdk`
+src/core/wilysearch/config.rs:170:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:202:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:223:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:231:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:242:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:94:11: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:113:19: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/config.rs:475:15: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/core/mod.rs:41:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/core/vector/mod.rs:11:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/core/vector/mod.rs:14:7: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/wilysearch/engine/mod.rs:115:15: warning: unexpected `cfg` condition value: `surrealdb`
+src/core/archetype/registry.rs:779:13: error[E0282]: type annotations needed
+src/core/archetype/registry.rs:795:13: error[E0282]: type annotations needed
+src/core/archetype/vocabulary.rs:843:13: error[E0282]: type annotations needed
+src/core/archetype/vocabulary.rs:859:13: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:375:36: error[E0282]: type annotations needed: cannot infer type
+src/core/search/client.rs:97:21: error[E0282]: type annotations needed
+src/core/search/client.rs:113:17: error[E0282]: type annotations needed: cannot infer type
+src/core/search/client.rs:129:27: error[E0282]: type annotations needed: cannot infer type
+src/core/search/client.rs:176:17: error[E0282]: type annotations needed
+src/core/search/client.rs:211:13: error[E0282]: type annotations needed
+src/core/search/client.rs:404:13: error[E0282]: type annotations needed
+src/core/search/client.rs:448:17: error[E0282]: type annotations needed
+src/core/search/client.rs:477:13: error[E0282]: type annotations needed
+src/core/search/client.rs:497:13: error[E0282]: type annotations needed
+src/core/search/client.rs:828:13: error[E0282]: type annotations needed
+src/core/search/client.rs:844:13: error[E0282]: type annotations needed
+src/core/search/client.rs:851:13: error[E0282]: type annotations needed
+src/core/search/client.rs:867:13: error[E0282]: type annotations needed
+src/core/search/client.rs:906:13: error[E0282]: type annotations needed
+src/core/search/client.rs:929:13: error[E0282]: type annotations needed
+src/core/search/library.rs:60:13: error[E0282]: type annotations needed
+src/core/search/library.rs:130:13: error[E0282]: type annotations needed
+src/core/search/library.rs:145:17: error[E0282]: type annotations needed: cannot infer type
+src/core/search/library.rs:161:27: error[E0282]: type annotations needed: cannot infer type
+src/core/campaign/meilisearch_client.rs:191:27: error[E0282]: type annotations needed: cannot infer type
+src/core/campaign/meilisearch_client.rs:256:23: error[E0282]: type annotations needed
+src/core/campaign/meilisearch_client.rs:264:68: error[E0282]: type annotations needed: cannot infer type
+src/core/campaign/meilisearch_client.rs:314:84: error[E0282]: type annotations needed
+src/core/campaign/meilisearch_client.rs:315:23: error[E0282]: type annotations needed
+src/core/campaign/meilisearch_client.rs:318:54: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:155:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:161:47: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:168:19: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:189:19: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:248:80: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:257:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:271:80: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:293:25: error[E0282]: type annotations needed: cannot infer type
+src/core/personality/meilisearch.rs:301:80: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:311:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:340:80: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:349:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:415:70: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:424:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:438:70: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:460:25: error[E0282]: type annotations needed: cannot infer type
+src/core/personality/meilisearch.rs:468:70: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:478:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:507:70: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:516:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:565:70: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:574:23: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:617:75: error[E0282]: type annotations needed
+src/core/personality/meilisearch.rs:635:65: error[E0282]: type annotations needed
+src/core/npc_gen/indexes.rs:207:23: error[E0282]: type annotations needed
+src/core/npc_gen/indexes.rs:213:47: error[E0282]: type annotations needed
+src/core/npc_gen/indexes.rs:220:19: error[E0282]: type annotations needed
+src/core/npc_gen/indexes.rs:322:53: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1063:23: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1071:19: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1074:19: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1087:23: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1101:19: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1104:19: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1119:19: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1122:19: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1135:9: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1147:38: error[E0282]: type annotations needed: cannot infer type
+src/core/meilisearch_pipeline.rs:1168:9: error[E0282]: type annotations needed
+src/core/meilisearch_pipeline.rs:1177:73: error[E0282]: type annotations needed
+src/core/logging.rs:882:5: warning: value assigned to `message` is never read
+src/core/logging.rs:885:5: warning: value assigned to `source_code` is never read
+src/core/logging.rs:888:5: warning: value assigned to `span` is never read
+src/core/logging.rs:891:5: warning: value assigned to `help_text` is never read
+src/core/logging.rs:924:9: warning: value assigned to `filename` is never read
+src/core/logging.rs:925:9: warning: value assigned to `reason` is never read
+src/core/logging.rs:942:9: warning: value assigned to `provider` is never read
+src/core/logging.rs:943:9: warning: value assigned to `message` is never read
+src/core/logging.rs:946:9: warning: value assigned to `recovery_hint` is never read
+src/core/logging.rs:968:9: warning: value assigned to `reason` is never read
+src/core/campaign/meilisearch_client.rs:85:11: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/campaign/meilisearch_client.rs:86:16: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/archetype/meilisearch.rs:34:43: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/npc_gen/mod.rs:205:13: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/npc_gen/mod.rs:218:13: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/error.rs:41:11: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+src/core/search/error.rs:42:16: error[E0433]: failed to resolve: use of unresolved module or unlinked crate `meilisearch_lib`: use of unresolved module or unlinked crate `meilisearch_lib`
+warning: `ttttrps` (lib) generated 30 warnings (8 duplicates)
+error: could not compile `ttttrps` (lib) due to 116 previous errors; 30 warnings emitted

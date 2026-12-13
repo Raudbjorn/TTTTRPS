@@ -8,7 +8,6 @@
 //! These indexes enable fast, filtered search across NPC generation data.
 //! Uses embedded meilisearch-lib (no HTTP server required).
 
-use std::collections::BTreeSet;
 
 use crate::core::wilysearch::engine::Engine;
 use crate::core::wilysearch::traits::{Indexes, SettingsApi, System};
